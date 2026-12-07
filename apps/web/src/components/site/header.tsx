@@ -63,7 +63,7 @@ export async function SiteHeader() {
                     {handle.slice(0, 1).toUpperCase()}
                   </span>
                 )}
-                <span className="type-data hidden text-[0.82rem] min-[420px]:inline">{handle}</span>
+                <span className="type-data hidden max-w-[14ch] truncate text-[0.82rem] min-[420px]:inline">{handle}</span>
               </Link>
             </>
           ) : (
@@ -80,10 +80,10 @@ export async function SiteHeader() {
 
       {/* Below 1024px the bar has no room for the links, so they take a second row. */}
       <nav className="border-t border-border-faint lg:hidden" aria-label="Primary">
-        <div className="mx-auto flex h-11 max-w-[1200px] items-center gap-5 overflow-x-auto px-4 text-sm text-muted sm:px-6">
+        <div className="mx-auto flex h-11 max-w-[1200px] items-center gap-4 overflow-x-auto px-4 text-[0.82rem] text-muted min-[480px]:gap-5 min-[480px]:text-sm sm:px-6">
           <NavLinks />
           {account.length > 0 ? (
-            <span className="ml-auto flex shrink-0 gap-5">
+            <span className="ml-auto flex shrink-0 gap-4 min-[480px]:gap-5">
               {account.map((a) => (
                 <Link key={a.href} href={a.href} className="nav-link hover:text-foreground">
                   {a.label}

@@ -54,7 +54,7 @@ export interface ModelBurnDayInput {
 }
 
 export interface ModelBurnLine {
-  /** The model as Usage names it. Unique, unlike `label`: two ids can read the same. */
+  /** The model as Usage names it, without a release-date suffix. Unique, unlike `label`. */
   model: string;
   label: string;
   /** Running total of tokens at the end of each day in `days`. */
@@ -85,12 +85,32 @@ const compactTokens = new Intl.NumberFormat("en-US", {
   maximumFractionDigits: 1,
 });
 
-function modelLabel(model: string): string {
-  const [family, ...rest] = model.split("-");
-  const words = rest.map((part) => `${part.charAt(0).toUpperCase()}${part.slice(1)}`);
-  if (family.toLowerCase() === "gpt") return `GPT-${words.join(" ")}`;
-  const name = `${family.charAt(0).toUpperCase()}${family.slice(1)}`;
-  return [name, ...words].join(" ");
+/**
+ * A model id without its release-date suffix, so `claude-sonnet-4-5-20250929`
+ * and `claude-sonnet-4-5` draw as one line.
+ */
+function modelFamily(model: string): string {
+  return model.replace(/-(?:\d{8}|\d{4}-\d{2}-\d{2})$/, "");
+}
+
+/**
+ * A model id as people say it: `claude-opus-5-5` reads "Claude Opus 5.5", and
+ * `gpt-5.6-sol` reads "GPT-5.6 Sol". Number parts that follow a number are
+ * version digits, so they join with a dot.
+ */
+export function modelLabel(model: string): string {
+  const words: string[] = [];
+  for (const part of modelFamily(model).split("-").filter(Boolean)) {
+    const previous = words.at(-1);
+    if (previous && /^\d+$/.test(part) && /^\d+(?:\.\d+)*$/.test(previous)) {
+      words[words.length - 1] = `${previous}.${part}`;
+    } else {
+      words.push(`${part.charAt(0).toUpperCase()}${part.slice(1)}`);
+    }
+  }
+  const [family = model, ...rest] = words;
+  if (family.toLowerCase() === "gpt") return rest.length > 0 ? `GPT-${rest.join(" ")}` : "GPT";
+  return [family, ...rest].join(" ");
 }
 
 function nextDay(day: string): string {
@@ -125,9 +145,10 @@ export function modelBurnChartData(
 
   const byModel = new Map<string, Map<string, number>>();
   for (const row of burnt) {
-    const perDay = byModel.get(row.model) ?? new Map<string, number>();
+    const model = modelFamily(row.model);
+    const perDay = byModel.get(model) ?? new Map<string, number>();
     perDay.set(row.day, (perDay.get(row.day) ?? 0) + row.tokens);
-    byModel.set(row.model, perDay);
+    byModel.set(model, perDay);
   }
 
   const totals = [...byModel].map(([model, perDay]) => {

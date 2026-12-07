@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { marketPreviewData, modelBurnChartData, statCells } from "./landing";
+import { marketPreviewData, modelBurnChartData, modelLabel, statCells } from "./landing";
 
 const now = new Date("2026-08-17T12:00:00.000Z");
 
@@ -112,6 +112,30 @@ describe("modelBurnChartData", () => {
     const chart = modelBurnChartData([], "2026-08-17", "this month");
     expect(chart.live).toBe(false);
     expect(chart.lines).toEqual([]);
+  });
+
+  it("draws one line for a model with and without its release date", () => {
+    const chart = modelBurnChartData(
+      [
+        { day: "2026-08-16", model: "claude-sonnet-4-5-20250929", tokens: 5 },
+        { day: "2026-08-17", model: "claude-sonnet-4-5", tokens: 7 },
+      ],
+      "2026-08-17",
+      "this month",
+    );
+    expect(chart.lines.map((line) => [line.model, line.label, line.cumulative])).toEqual([
+      ["claude-sonnet-4-5", "Claude Sonnet 4.5", [5, 12]],
+    ]);
+  });
+});
+
+describe("modelLabel", () => {
+  it("reads version digits as a version", () => {
+    expect(modelLabel("claude-opus-5-5")).toBe("Claude Opus 5.5");
+    expect(modelLabel("claude-3-5-sonnet-20241022")).toBe("Claude 3.5 Sonnet");
+    expect(modelLabel("claude-haiku-4-5-2025-10-01")).toBe("Claude Haiku 4.5");
+    expect(modelLabel("gpt-5.6-sol")).toBe("GPT-5.6 Sol");
+    expect(modelLabel("gemini-2.5-pro")).toBe("Gemini 2.5 Pro");
   });
 });
 

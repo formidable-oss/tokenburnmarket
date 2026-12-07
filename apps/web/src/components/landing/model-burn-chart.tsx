@@ -82,7 +82,16 @@ export function ModelBurnChart({ data }: { data: ModelBurnChartData }) {
     pick(next);
   }
 
-  const tops = labelTops(data.lines.map((line) => (y(line.cumulative[count - 1]!) / 100) * PLOT_PX));
+  // Lines can cross, so the labels for an earlier day are laid out in that day's order.
+  const ends = data.lines.map((line) => (y(line.cumulative[active] ?? 0) / 100) * PLOT_PX);
+  const order = ends.map((_, place) => place).sort((a, b) => ends[a]! - ends[b]! || a - b);
+  const sortedTops = labelTops(order.map((place) => ends[place]!));
+  const tops: number[] = [];
+  order.forEach((place, rank) => (tops[place] = sortedTops[rank]!));
+  const readDay = (index: number) =>
+    `Through ${formatDay(data.days[index]!)}: ${data.lines
+      .map((line) => `${line.label} ${line.values[index]}`)
+      .join(", ")}.`;
   const wipeMs = Math.min(WIPE_MAX_MS, count * WIPE_STEP_MS);
   const wipe = {
     animationDuration: `${wipeMs}ms`,
@@ -119,9 +128,15 @@ export function ModelBurnChart({ data }: { data: ModelBurnChartData }) {
             <div className={COLUMNS}>
               <div
                 className="relative h-64 cursor-crosshair touch-pan-y border-b border-border outline-offset-4"
-                role="img"
+                // A slider, not an image: screen readers pass the arrow keys to a slider.
+                role="slider"
                 tabIndex={0}
-                aria-label={`Running total of tokens per model, ${data.season}. ${leader.label} leads with ${leader.values[count - 1]}. Focus the chart and use the arrow keys to read each day.`}
+                aria-label={`Running total of tokens per model, ${data.season}. ${leader.label} leads with ${leader.values[count - 1]}.`}
+                aria-orientation="horizontal"
+                aria-valuemin={1}
+                aria-valuemax={count}
+                aria-valuenow={active + 1}
+                aria-valuetext={readDay(active)}
                 onFocus={() => pick(active)}
                 onBlur={() => setPicked(null)}
                 onKeyDown={selectFromKeyboard}
@@ -230,16 +245,9 @@ export function ModelBurnChart({ data }: { data: ModelBurnChartData }) {
               </div>
             </div>
 
-            <span aria-live="polite" className="sr-only">
-              {selected === null
-                ? ""
-                : `Through ${formatDay(data.days[selected]!)}: ${data.lines
-                    .map((line) => `${line.label} ${line.values[selected]}`)
-                    .join(", ")}.`}
-            </span>
           </>
         ) : (
-          <p className="flex h-64 items-center text-[0.95rem] text-muted">No synced model usage yet.</p>
+          <p className="flex h-64 items-center text-[0.95rem] text-muted">Nothing synced {data.season} yet.</p>
         )}
       </div>
 
