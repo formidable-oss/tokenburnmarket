@@ -1,8 +1,10 @@
+import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import {
   CONNECT_CODE_TTL_MS,
   connectCodeExpiry,
   connectCodeState,
+  formatFingerprint,
   generateConnectCode,
   isApprovable,
   normalizeConnectCode,
@@ -69,5 +71,14 @@ describe("connectCodeState", () => {
   it("treats an unknown code, which is also a rejected one, as expired", () => {
     expect(connectCodeState(null, at(0))).toBe("expired");
     expect(isApprovable(null, at(0))).toBe(false);
+  });
+});
+
+describe("formatFingerprint", () => {
+  // The CLI pins the same key and the same string in packages/cli/src/connect.test.ts.
+  // The browser and the terminal must show the same characters for the same key.
+  it("shows the key's sha256 as four groups of four, uppercase", () => {
+    const digest = createHash("sha256").update("test-public-key").digest("hex");
+    expect(formatFingerprint(digest)).toBe("C88E 8020 2A4D 6508");
   });
 });

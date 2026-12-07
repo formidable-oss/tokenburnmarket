@@ -5,7 +5,7 @@
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { checkPlausibility } from "@tokenburnmarket/core";
-import { parseCodexReasoning, parseCodexSessionModels, parseUnifiedDaily, readCodexSessionModels, readUsageAggregates } from "./ccusage.js";
+import { ccusageCommand, parseCodexReasoning, parseCodexSessionModels, parseUnifiedDaily, readCodexSessionModels, readUsageAggregates } from "./ccusage.js";
 import { buildSyncDays, shiftDay, windowStart } from "./collect.js";
 import { readReceiptStreams } from "./receipts.js";
 
@@ -322,6 +322,13 @@ describe("readUsageAggregates", () => {
   });
 });
 
+describe("ccusageCommand", () => {
+  it("uses the tested ccusage version unless TBM_CCUSAGE points at an install", () => {
+    expect(ccusageCommand({})).toEqual(["npx", "-y", "ccusage@20.0.41"]);
+    expect(ccusageCommand({ TBM_CCUSAGE: "bun x ccusage" })).toEqual(["bun", "x", "ccusage"]);
+  });
+});
+
 describe("windowStart", () => {
   const now = new Date("2026-08-17T12:00:00.000Z");
 
@@ -331,6 +338,20 @@ describe("windowStart", () => {
 
   it("goes back to the backfill window behind the watermark", () => {
     expect(windowStart({ now, watermarkDay: "2026-08-10" })).toBe("2026-08-08");
+  });
+
+  it("honours an explicit --since", () => {
+    expect(windowStart({ now, sinceDays: 7 })).toBe("2026-08-10");
+    expect(windowStart({ now, sinceDays: 7, watermarkDay: "2026-08-12" })).toBe("2026-08-10");
+  });
+
+  it("reaches as far back as --since asks, once the device has synced too", () => {
+    expect(windowStart({ now, sinceDays: 120, watermarkDay: "2026-08-17" })).toBe("2026-04-19");
+    expect(windowStart({ now, sinceDays: 7, watermarkDay: "2026-08-17" })).toBe("2026-08-10");
+  });
+
+  it("reads everything on this machine with --all", () => {
+    expect(windowStart({ now, all: true, watermarkDay: "2026-08-17" })).toBeUndefined();
   });
 
   it("never starts later than yesterday, however new the watermark is", () => {

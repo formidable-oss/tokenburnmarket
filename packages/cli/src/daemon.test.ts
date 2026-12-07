@@ -201,6 +201,22 @@ describe("installSnippet", () => {
     env: {},
   };
 
+  it("prints a launchd job on macOS, pointing at this node and this script", () => {
+    const printed = installSnippet({ ...context, platform: "darwin" }).join("\n");
+    expect(printed).toContain("com.tokenburnmarket.daemon");
+    expect(printed).toContain(context.execPath);
+    expect(printed).toContain(context.scriptPath);
+    expect(printed).toContain("launchctl load -w");
+    expect(printed).toContain("/home/dev/Library/LaunchAgents/");
+  });
+
+  it("prints a systemd user unit elsewhere", () => {
+    const printed = installSnippet({ ...context, platform: "linux" }).join("\n");
+    expect(printed).toContain("[Service]");
+    expect(printed).toContain(`ExecStart=${context.execPath} ${context.scriptPath} daemon`);
+    expect(printed).toContain("systemctl --user enable --now tokenburnmarket");
+  });
+
   it("preserves usage roots without copying credentials into launchd", () => {
     const printed = installSnippet({ ...context, platform: "darwin", env: {
       CODEX_HOME: "~/Codex & archive,~/other",
@@ -442,6 +458,29 @@ describe("keepUpToDate", () => {
       "Updating to 0.4.0: npm install --global tokenburnmarket@latest",
       "Installed 0.4.0.",
       "0.4.0 is installed. Restarting on it.",
+    ]);
+  });
+
+  it("only logs a notice when auto-update is off", async () => {
+    const lines: string[] = [];
+    let tries = 0;
+    const result = await keepUpToDate({
+      log: (line) => lines.push(line),
+      attempted: new Set(),
+      env: { ...launchd, TBM_NO_AUTO_UPDATE: "1" },
+      running: "0.3.0",
+      installed: () => "0.3.0",
+      check: async () => outdated,
+      context,
+      run: () => {
+        tries += 1;
+        return { status: 0, output: "" };
+      },
+    });
+    expect(result).toBe(false);
+    expect(tries).toBe(0);
+    expect(lines).toEqual([
+      "tokenburnmarket 0.4.0 is available (this is 0.3.0). Update with: tokenburnmarket update",
     ]);
   });
 

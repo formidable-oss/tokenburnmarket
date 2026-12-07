@@ -61,6 +61,13 @@ describe("compareVersions", () => {
   });
 });
 
+describe("CLI_VERSION", () => {
+  it("is the version in package.json", () => {
+    const pkg = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
+    expect(CLI_VERSION).toBe(pkg.version);
+  });
+});
+
 describe("checkForUpdate", () => {
   it("asks the registry once a day and caches the answer", async () => {
     const path = cachePath();

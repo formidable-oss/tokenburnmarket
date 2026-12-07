@@ -1,6 +1,5 @@
 /*
-  The review against a real Postgres. The store test above it proves the order
-  of the calls; this proves the SQL under them: a Quarantined row leaves the
+  The review against a real Postgres, down to the SQL: a Quarantined row leaves the
   queue, the Builder-day is recounted from the Usage rows, and the mint pays the
   day it is now worth. Runs against DATABASE_URL when there is one and skips
   itself when there is not, like the other database tests here.

@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { readConfig, writeConfig, type DeviceConfig } from "./config";
-import { connect } from "./connect";
+import { connect, fingerprint } from "./connect";
 
 const SERVER = "https://example.test";
 
@@ -143,5 +143,13 @@ describe("connect", () => {
     expect(text).toContain("tokenburnmarket sync");
     expect(text).toContain("claude mcp add tokenburnmarket");
     expect(text).not.toContain("first upload is complete");
+  });
+});
+
+describe("fingerprint", () => {
+  // The web pins the same key and the same string in apps/web/src/lib/connect-codes.test.ts.
+  // The terminal and the browser must show the same characters for the same key.
+  it("matches the fingerprint the approval page shows", () => {
+    expect(fingerprint("test-public-key")).toBe("C88E 8020 2A4D 6508");
   });
 });

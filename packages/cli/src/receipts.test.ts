@@ -12,6 +12,7 @@ import { describe, expect, it } from "vitest";
 import {
   claudeRoots,
   codexRoots,
+  codexSessionFile,
   readClaudeStreams,
   readCodexStreams,
   readGrokStreams,
@@ -200,6 +201,10 @@ describe("readCodexStreams", () => {
       expect([...streams.keys()]).toEqual([receiptKey("2026-08-16", "codex", "gpt-other")]);
       expect([...streams.values()][0]?.size).toBe(1);
     });
+  });
+
+  it.each(["jsonl", "jsonl.zst"])("strips the .%s extension from the rollout basename", (extension) => {
+    expect(codexSessionFile(`sessions/2026/11/02/rollout-alias.${extension}`)).toBe("rollout-alias");
   });
 
   it("includes compaction usage once when its marker repeats the response ID", () => {
