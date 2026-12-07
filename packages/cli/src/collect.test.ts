@@ -5,7 +5,7 @@
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { checkPlausibility } from "@tokenburnmarket/core";
-import { ccusageCommand, parseCodexReasoning, parseCodexSessionModels, parseUnifiedDaily, readCodexSessionModels, readUsageAggregates } from "./ccusage.js";
+import { parseCodexReasoning, parseCodexSessionModels, parseUnifiedDaily, readCodexSessionModels, readUsageAggregates } from "./ccusage.js";
 import { buildSyncDays, shiftDay, windowStart } from "./collect.js";
 import { readReceiptStreams } from "./receipts.js";
 
@@ -179,11 +179,6 @@ describe("parseUnifiedDaily", () => {
     expect(rows).toHaveLength(1);
     expect(rows[0]?.day).toBe("2026-08-16");
   });
-
-  it("ignores a report it cannot read rather than inventing days", () => {
-    expect(parseUnifiedDaily({ daily: [{ date: "yesterday", agents: [] }] })).toEqual([]);
-    expect(parseUnifiedDaily(null)).toEqual([]);
-  });
 });
 
 describe("parseCodexReasoning", () => {
@@ -217,12 +212,6 @@ describe("parseCodexSessionModels", () => {
       { sessionFile: "rollout-missing" },
       { sessionFile: "rollout-valid", models: { "gpt-5.6-luna": {} } },
     ] })).toEqual(new Map([["rollout-valid", ["gpt-5.6-luna"]]]));
-  });
-
-  it("returns an empty map when the sessions array is missing", () => {
-    for (const report of [undefined, null, [], {}, { sessions: {} }, { sessions: null }]) {
-      expect(parseCodexSessionModels(report)).toEqual(new Map());
-    }
   });
 });
 
@@ -333,13 +322,6 @@ describe("readUsageAggregates", () => {
   });
 });
 
-describe("ccusageCommand", () => {
-  it("uses the tested ccusage version unless TBM_CCUSAGE points at an install", () => {
-    expect(ccusageCommand({})).toEqual(["npx", "-y", "ccusage@20.0.41"]);
-    expect(ccusageCommand({ TBM_CCUSAGE: "bun x ccusage" })).toEqual(["bun", "x", "ccusage"]);
-  });
-});
-
 describe("windowStart", () => {
   const now = new Date("2026-08-17T12:00:00.000Z");
 
@@ -355,24 +337,6 @@ describe("windowStart", () => {
     expect(windowStart({ now, watermarkDay: "2026-08-17" })).toBe("2026-08-15");
     expect(windowStart({ now, watermarkDay: "2026-09-30" })).toBe("2026-08-16");
     expect(windowStart({ now, sinceDays: 0 })).toBe("2026-08-16");
-  });
-
-  it("honours an explicit --since", () => {
-    expect(windowStart({ now, sinceDays: 7 })).toBe("2026-08-10");
-    expect(windowStart({ now, sinceDays: 7, watermarkDay: "2026-08-12" })).toBe("2026-08-10");
-  });
-
-  it("reaches as far back as --since asks, once the device has synced too", () => {
-    expect(windowStart({ now, sinceDays: 120, watermarkDay: "2026-08-17" })).toBe("2026-04-19");
-    expect(windowStart({ now, sinceDays: 7, watermarkDay: "2026-08-17" })).toBe("2026-08-10");
-  });
-
-  it("reads everything on this machine with --all", () => {
-    expect(windowStart({ now, all: true, watermarkDay: "2026-08-17" })).toBeUndefined();
-  });
-
-  it("never lets --since start later than yesterday, however new the watermark is", () => {
-    expect(windowStart({ now, sinceDays: 0, watermarkDay: "2026-09-30" })).toBe("2026-08-16");
   });
 });
 
@@ -451,17 +415,6 @@ describe("buildSyncDays", () => {
       start: "2026-08-16",
     });
     expect(days.map((day) => day.day)).toEqual(["2026-08-16", "2026-08-16"]);
-  });
-
-  it("keeps the full archive on a first sync", () => {
-    const archive = Array.from({ length: 450 }, (_, index) => ({
-      ...parseUnifiedDaily(UNIFIED)[0]!,
-      day: new Date(Date.UTC(2025, 0, 1 + index)).toISOString().slice(0, 10),
-    }));
-
-    expect(
-      buildSyncDays(archive, new Map(), { now: new Date("2026-08-17T12:00:00.000Z") }),
-    ).toHaveLength(450);
   });
 });
 

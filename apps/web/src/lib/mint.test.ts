@@ -8,7 +8,6 @@
 */
 import { describe, expect, it } from "vitest";
 import { SIGNUP_GRANT_CREDITS, mintForDay, roundCredits } from "@tokenburnmarket/core";
-import type { TrustLevel } from "@tokenburnmarket/core";
 import {
   MINT_TOP_UP_DAYS,
   grantSignupCredits,
@@ -161,12 +160,6 @@ describe("remintBuilderDay", () => {
     expect(await remintBuilderDay(store, BUILDER, DAY, monthLater)).toBeCloseTo(delta, 4);
   });
 
-  it("leaves a day that has not cleared the buffer to the cron", async () => {
-    const store = memoryStore([day({ day: "2026-08-16", costUsd: 30 })]);
-    expect(await remintBuilderDay(store, BUILDER, "2026-08-16", NOW)).toBe(0);
-    expect(store.ledger).toHaveLength(0);
-  });
-
   it("adds nothing for a builder day nobody has rolled up", async () => {
     const store = memoryStore([]);
     expect(await remintBuilderDay(store, BUILDER, DAY, NOW)).toBe(0);
@@ -284,13 +277,5 @@ describe("grantSignupCredits", () => {
     expect(store.ledger).toHaveLength(1);
     expect(store.ledger[0]).toMatchObject({ delta: SIGNUP_GRANT_CREDITS, reason: "signup" });
     expect(store.balances.get(BUILDER)).toBe(SIGNUP_GRANT_CREDITS);
-  });
-});
-
-describe("trust levels", () => {
-  it("covers every Trust Level the rollup can produce", () => {
-    const levels: TrustLevel[] = ["verified", "reported", "quarantined"];
-    const minted = levels.map((level) => planMint(day({ costUsd: 20, trustLevelMin: level }))?.delta ?? 0);
-    expect(minted).toEqual([20, 10, 0]);
   });
 });

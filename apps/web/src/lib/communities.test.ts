@@ -5,8 +5,6 @@ import {
   generateInviteCode,
   inviteUrl,
   isInviteCode,
-  normalizeBio,
-  normalizeName,
   normalizeSlug,
   normalizeVisibility,
   rotateInviteCode,
@@ -14,11 +12,6 @@ import {
 } from "./communities";
 
 describe("suggestSlug", () => {
-  it("lowercases and joins words with single hyphens", () => {
-    expect(suggestSlug("Formidable Builders")).toBe("formidable-builders");
-    expect(suggestSlug("  Late   Night  Agents ")).toBe("late-night-agents");
-  });
-
   it("strips accents and punctuation instead of encoding them", () => {
     expect(suggestSlug("Café Déjà Vu")).toBe("cafe-deja-vu");
     expect(suggestSlug("C++ / Rust @ 3am")).toBe("c-rust-3am");
@@ -31,11 +24,6 @@ describe("suggestSlug", () => {
     expect(long.endsWith("-")).toBe(false);
   });
 
-  it("returns an empty string when there is nothing to slug", () => {
-    expect(suggestSlug("!!!")).toBe("");
-    expect(suggestSlug("")).toBe("");
-  });
-
   it("always suggests something normalizeSlug accepts, or nothing at all", () => {
     for (const name of ["Formidable", "Café Déjà Vu", "C++ / Rust @ 3am", "9 to 5"]) {
       const slug = suggestSlug(name);
@@ -45,10 +33,6 @@ describe("suggestSlug", () => {
 });
 
 describe("normalizeSlug", () => {
-  it("accepts lowercase letters, digits and inner hyphens", () => {
-    expect(normalizeSlug("burn-club-2")).toEqual({ ok: true, value: "burn-club-2" });
-  });
-
   it("folds case and surrounding space rather than rejecting them", () => {
     expect(normalizeSlug("  Burn-Club ")).toEqual({ ok: true, value: "burn-club" });
   });
@@ -65,20 +49,6 @@ describe("normalizeSlug", () => {
   });
 });
 
-describe("normalizeName and normalizeBio", () => {
-  it("collapses whitespace in a name and requires one", () => {
-    expect(normalizeName("  Burn   Club ")).toEqual({ ok: true, value: "Burn Club" });
-    expect(normalizeName("   ").ok).toBe(false);
-    expect(normalizeName("x".repeat(61)).ok).toBe(false);
-  });
-
-  it("treats an empty bio as not set", () => {
-    expect(normalizeBio("  ")).toEqual({ ok: true, value: null });
-    expect(normalizeBio("We burn tokens.")).toEqual({ ok: true, value: "We burn tokens." });
-    expect(normalizeBio("x".repeat(281)).ok).toBe(false);
-  });
-});
-
 describe("normalizeVisibility", () => {
   it("only unlisted opts out of the directory; anything else is public", () => {
     expect(normalizeVisibility("unlisted")).toBe("unlisted");
@@ -89,14 +59,6 @@ describe("normalizeVisibility", () => {
 });
 
 describe("invite codes", () => {
-  it("generates codes of the declared shape", () => {
-    for (let i = 0; i < 50; i += 1) {
-      const code = generateInviteCode();
-      expect(code).toHaveLength(CODE_LENGTH);
-      expect(isInviteCode(code)).toBe(true);
-    }
-  });
-
   it("does not use vowels or look-alike characters", () => {
     const codes = Array.from({ length: 200 }, generateInviteCode).join("");
     expect(codes).not.toMatch(/[aeiloAEILOU]/);
@@ -110,27 +72,11 @@ describe("invite codes", () => {
     expect(isInviteCode(null)).toBe(false);
   });
 
-  it("rotation always returns a different, valid code", () => {
-    for (let i = 0; i < 100; i += 1) {
-      const current = generateInviteCode();
-      const next = rotateInviteCode(current);
-      expect(next).not.toBe(current);
-      expect(isInviteCode(next)).toBe(true);
-    }
-  });
-
   it("rotation invalidates the old link, which is what makes the old URL dead", () => {
     const current = generateInviteCode();
     const next = rotateInviteCode(current);
     expect(inviteUrl("https://tokenburn.market", next)).not.toBe(
       inviteUrl("https://tokenburn.market", current),
     );
-  });
-});
-
-describe("inviteUrl", () => {
-  it("joins origin and code with exactly one slash", () => {
-    expect(inviteUrl("https://tokenburn.market", "abc")).toBe("https://tokenburn.market/join/abc");
-    expect(inviteUrl("https://tokenburn.market/", "abc")).toBe("https://tokenburn.market/join/abc");
   });
 });

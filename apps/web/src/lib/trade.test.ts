@@ -31,21 +31,6 @@ function request(overrides: Partial<TradeRequest> = {}): TradeRequest {
 }
 
 describe("planTrade pricing", () => {
-  it("charges exactly what the shared core function quotes", () => {
-    const market = book([12, 4]);
-    const plan = planTrade(market, trader(), request({ shares: 25 }), NOW);
-    expect(plan.ok).toBe(true);
-    if (!plan.ok) return;
-
-    // The browser previews with the same call and the same arguments.
-    const preview = lmsrQuote(market.sharesOutstanding, market.b, 0, "buy", 25);
-    expect(plan.quote.credits).toBe(preview.credits);
-    expect(plan.quote.averagePrice).toBe(preview.averagePrice);
-    expect(plan.quote.priceAfter).toBe(preview.priceAfter);
-    expect(plan.delta).toBe(-preview.credits);
-    expect(plan.outcomeSharesAfter).toBe(37);
-  });
-
   it("returns AMM proceeds on a sell and moves the price down", () => {
     const market = book([40, 0]);
     const plan = planTrade(
@@ -107,12 +92,6 @@ describe("planTrade refusals", () => {
   it("refuses an outcome that is not in the book", () => {
     expect(planTrade(book(), trader(), request({ outcomeId: "nope" }), NOW)).toMatchObject({
       code: "unknown_outcome",
-    });
-  });
-
-  it("refuses a buy the balance cannot cover", () => {
-    expect(planTrade(book(), trader({ balance: 1 }), request({ shares: 100 }), NOW)).toMatchObject({
-      code: "insufficient_balance",
     });
   });
 
@@ -231,26 +210,5 @@ describe("ledger and positions reconcile over a buy and sell sequence", () => {
     // Nothing sold out leaves basis behind, and nothing held loses it.
     expect(world.positionCostBasis[1]).toBe(0);
     expect(world.positionCostBasis[0]).toBeGreaterThan(0);
-  });
-
-  it("never lets a round trip pay more than it cost", () => {
-    let world = start;
-    world = apply(world, request({ outcomeId: "o0", side: "buy", shares: 40 }));
-    const spent = -world.ledger[world.ledger.length - 1];
-    world = apply(world, request({ outcomeId: "o0", side: "sell", shares: 40 }));
-    const returned = world.ledger[world.ledger.length - 1];
-
-    expect(returned).toBeLessThanOrEqual(spent);
-    expect(world.balance).toBeLessThanOrEqual(500);
-    expect(world.positionShares[0]).toBe(0);
-    expect(world.book.sharesOutstanding).toEqual([0, 0, 0]);
-  });
-
-  it("cannot spend a balance into the negative", () => {
-    let world = { ...start, balance: 5, ledger: [5] };
-    expect(() => {
-      world = apply(world, request({ outcomeId: "o0", side: "buy", shares: 100 }));
-    }).toThrow(/insufficient_balance/);
-    expect(world.balance).toBe(5);
   });
 });

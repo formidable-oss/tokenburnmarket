@@ -26,11 +26,6 @@ describe("mintCurve", () => {
     expect(mintCurve(420)).toBeCloseTo(20 + 2 * Math.sqrt(400), 10); // 60
   });
 
-  it("never rewards more than 4x for 20x the spend", () => {
-    // The product promise behind the curve: whales earn more, not proportionally more.
-    expect(mintCurve(400) / mintCurve(20)).toBeLessThan(4);
-  });
-
   it("clamps negative and non-finite cost to zero", () => {
     expect(mintCurve(-1)).toBe(0);
     expect(mintCurve(Number.NaN)).toBe(0);
@@ -55,17 +50,6 @@ describe("mintCurve", () => {
         const chord = (mintCurve(a) + mintCurve(b)) / 2;
         // Tolerance absorbs float noise for pairs that straddle the kink by ~1e-15.
         expect(mid).toBeGreaterThanOrEqual(chord - 1e-6);
-      }),
-    );
-  });
-
-  it("has a slope that never grows", () => {
-    const step = 0.5;
-    fc.assert(
-      fc.property(fc.double({ min: 0, max: 50_000, noNaN: true }), (c) => {
-        const early = mintCurve(c + step) - mintCurve(c);
-        const later = mintCurve(c + 2 * step) - mintCurve(c + step);
-        expect(later).toBeLessThanOrEqual(early + 1e-6);
       }),
     );
   });

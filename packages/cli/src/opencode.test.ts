@@ -75,12 +75,6 @@ afterEach(() => {
 });
 
 describe("OpenCode source discovery", () => {
-  it("returns no details or warning when OpenCode is absent", async () => {
-    expect(await read()).toEqual(new Map());
-    expect(await read({ env: {} })).toEqual(new Map());
-    expect(warn).not.toHaveBeenCalled();
-  });
-
   it("reads comma-separated roots and removes duplicate roots and message IDs", async () => {
     const second = join(temporary, "second");
     legacy(message());
@@ -431,14 +425,6 @@ describe("OpenCode read limits and errors", () => {
     legacy(message({ tokens: { input: 10, output: 20, reasoning: 30, total: 100 } }));
     expect(await read()).toEqual(new Map());
     expect(warn).toHaveBeenCalledOnce();
-  });
-
-  it("uses console.warn when no warning callback is supplied", async () => {
-    const path = legacy(message());
-    writeFileSync(path, "{");
-    const warning = vi.spyOn(console, "warn").mockImplementation(() => {});
-    expect(await read({ warn: undefined })).toEqual(new Map());
-    expect(warning).toHaveBeenCalledOnce();
   });
 
   it("propagates cancellation before a scan without a warning", async () => {

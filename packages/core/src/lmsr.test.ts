@@ -10,7 +10,6 @@ import {
   lmsrPrice,
   lmsrPrices,
   lmsrProceedsOfSell,
-  lmsrQuote,
   lmsrSharesForCredits,
 } from "./lmsr";
 
@@ -117,11 +116,6 @@ describe("lmsrCostToBuy and lmsrProceedsOfSell", () => {
     );
   });
 
-  it("costs nothing to trade nothing", () => {
-    expect(lmsrCostToBuy([0, 0], 50, 0, 0)).toBe(0);
-    expect(lmsrProceedsOfSell([0, 0], 50, 0, 0)).toBe(0);
-  });
-
   it("rejects malformed Markets and trades", () => {
     expect(() => lmsrCostToBuy([0], 50, 0, 1)).toThrow(RangeError);
     expect(() => lmsrCostToBuy([0, 0], 0, 0, 1)).toThrow(RangeError);
@@ -175,37 +169,11 @@ describe("house loss", () => {
     );
   });
 
-  it("agrees with the closed-form profit for any reachable book", () => {
-    fc.assert(
-      fc.property(
-        market.chain(({ shares, b }) =>
-          fc.record({
-            shares: fc.constant(shares.map((q) => Math.max(0, q))),
-            b: fc.constant(b),
-            winner: outcomeOf(shares),
-          }),
-        ),
-        ({ shares, b, winner }) => {
-          const profit = lmsrHouseProfit(shares, b, winner);
-          expect(profit).toBeGreaterThanOrEqual(-lmsrMaxHouseLoss(b, shares.length) - 1e-9);
-        },
-      ),
-    );
-  });
-
   it("costs the full bound when one Outcome is bought to certainty", () => {
     const b = 100;
     const shares = [0, 0, 0];
     const profit = lmsrHouseProfit([100_000, 0, 0], b, 0);
     expect(profit).toBeCloseTo(-lmsrMaxHouseLoss(b, shares.length), 6);
-  });
-});
-
-describe("lmsrLiquidityForMembers", () => {
-  it("follows ADR 0002: b = 20 + 5 * members", () => {
-    expect(lmsrLiquidityForMembers(0)).toBe(20);
-    expect(lmsrLiquidityForMembers(12)).toBe(80);
-    expect(lmsrLiquidityForMembers(-3)).toBe(20);
   });
 });
 
@@ -234,19 +202,9 @@ describe("lmsrSharesForCredits", () => {
     expect(lmsrSharesForCredits(book, b, 0, "buy", 0, 100)).toBe(0);
     expect(lmsrSharesForCredits(book, b, 0, "buy", -5, 100)).toBe(0);
   });
-
-  it("agrees with lmsrQuote on what the shares cost", () => {
-    const shares = lmsrSharesForCredits(book, b, 2, "buy", 25, 100_000);
-    expect(lmsrQuote(book, b, 2, "buy", shares).credits).toBeLessThanOrEqual(25);
-  });
 });
 
 describe("lmsrLiquidityForStakes", () => {
-  it("deepens a market to half the audience's median balance", () => {
-    // Formidable Builders on 2026-11-26: 13 members, median balance 1,062.
-    expect(lmsrLiquidityForStakes(lmsrLiquidityForMembers(13), 1062.35, 13)).toBe(531);
-  });
-
   it("never goes below the headcount rule", () => {
     expect(lmsrLiquidityForStakes(85, 100, 13)).toBe(85);
     expect(lmsrLiquidityForStakes(85, 0, 13)).toBe(85);

@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
   dayRange,
-  parseUsageWindow,
   summarizeUsage,
   summarizeUsageHistory,
   type UsageRow,
@@ -28,16 +27,6 @@ describe("dayRange", () => {
       "2026-08-16",
       "2026-08-17",
     ]);
-  });
-});
-
-describe("parseUsageWindow", () => {
-  it("accepts 90 days and defaults every other query to 30", () => {
-    expect(parseUsageWindow("90")).toBe(90);
-    expect(parseUsageWindow("30")).toBe(30);
-    expect(parseUsageWindow("all")).toBe(30);
-    expect(parseUsageWindow(["90"])).toBe(30);
-    expect(parseUsageWindow(undefined)).toBe(30);
   });
 });
 

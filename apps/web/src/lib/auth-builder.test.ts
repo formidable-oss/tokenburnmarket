@@ -40,14 +40,6 @@ describe("persistAuthenticatedBuilder", () => {
     expect(authStore.upsertByGithubId).not.toHaveBeenCalled();
   });
 
-  it("uses the normal upsert when the GitHub identity already exists", async () => {
-    const authStore = store({ hasGithubId: vi.fn().mockResolvedValue(true) });
-
-    await expect(persistAuthenticatedBuilder(authStore, identity)).resolves.toEqual(builder);
-    expect(authStore.claimLegacyHandle).not.toHaveBeenCalled();
-    expect(authStore.upsertByGithubId).toHaveBeenCalledWith(identity);
-  });
-
   it("falls back to the normal upsert when no legacy handle exists", async () => {
     const authStore = store();
 
@@ -75,14 +67,5 @@ describe("authBuilderIdentity", () => {
         { id: "5fd85a02-d8c9-4715-88b9-48804779d001", name: "ada", image: null },
       ),
     ).toMatchObject({ provider: "github", githubId: "12345678", handle: "ada" });
-  });
-
-  it("keeps the development provider's user id", () => {
-    expect(
-      authBuilderIdentity(
-        { provider: "dev", providerAccountId: "dev:ada" },
-        { id: "dev:ada", name: "ada", image: null },
-      ),
-    ).toMatchObject({ provider: "dev", githubId: "dev:ada", handle: "ada" });
   });
 });

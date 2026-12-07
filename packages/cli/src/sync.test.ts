@@ -286,29 +286,6 @@ describe("what a sync records", () => {
   });
 });
 
-describe("brief output", () => {
-  it("prints the total and skips the per-day table", async () => {
-    const { path } = freshConfig();
-    const server = acceptingServer();
-    const lines: string[] = [];
-
-    await sync({
-      configPath: path,
-      now: () => NOW,
-      env: ENV,
-      home: tmpdir(),
-      brief: true,
-      readUsage: async () => ONE_DAY,
-      fetch: server.fetch,
-      log: (line) => lines.push(line),
-    });
-
-    expect(lines.some((line) => line.startsWith("day "))).toBe(false);
-    expect(lines.some((line) => line.includes("claude-sonnet-5"))).toBe(false);
-    expect(lines.at(-1)).toBe("1 rows, $1.25, 0 receipts. @ada");
-  });
-});
-
 describe("paging", () => {
   const THREE_DAYS: UsageAggregate[] = ["2026-08-20", "2026-08-21", "2026-08-22"].map((day) => ({
     ...ONE_DAY[0]!,

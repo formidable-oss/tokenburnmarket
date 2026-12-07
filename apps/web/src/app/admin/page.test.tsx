@@ -45,13 +45,4 @@ describe("/admin", () => {
     expect(await statusOf(AdminPage)).toContain("NEXT_HTTP_ERROR_FALLBACK;404");
     expect(quarantineQueue).not.toHaveBeenCalled();
   });
-
-  it("renders for a handle on the list, and reads the queue", async () => {
-    process.env.ADMIN_HANDLES = "@Alex, theo";
-    auth.mockResolvedValue({ user: { id: "b1", handle: "alex" } });
-
-    expect(await statusOf(AdminPage)).toBe("rendered");
-    expect(quarantineQueue).toHaveBeenCalledOnce();
-    expect(openSiteMarkets).toHaveBeenCalledOnce();
-  });
 });

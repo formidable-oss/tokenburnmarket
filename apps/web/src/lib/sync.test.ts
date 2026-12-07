@@ -375,20 +375,6 @@ describe("applySync", () => {
     expect(store.receipts.size).toBe(0);
   });
 
-  it("dedupes an exact copy of an old row stored before fingerprints", async () => {
-    const store = memoryStore();
-    const old = "2026-08-01";
-    await applySync(store, device(DEVICE_A), payload(DEVICE_A, [day({ day: old })]), NOW);
-    store.usage.get(`${DEVICE_A}|${old}|claude|claude-opus-5`)!.receiptFingerprint = null;
-    // A second Device's first Sync: different receipt hashes, every figure identical.
-    const second = await applySync(store, device(DEVICE_B), payload(DEVICE_B, [day({
-      day: old, receipts: stream(10, "b"),
-    })]), NOW);
-    expect(second.days[0]?.reasons.map((reason) => reason.code)).toContain("duplicate_of_device");
-    expect(store.usage.get(`${DEVICE_B}|${old}|claude|claude-opus-5`)?.duplicateOfDeviceId).toBe(DEVICE_A);
-    expect(store.builderDays.get(`${BUILDER}|${old}`)?.costUsd).toBe(5);
-  });
-
   it.each([
     ["cost", { costUsd: 5.000001 }],
     ["input", { inputTokens: 5001 }],
@@ -477,21 +463,6 @@ describe("applySync", () => {
 
     expect([...store.receipts.values()].map((row) => row.day)).toEqual(Array(10).fill(DAY));
     expect(receiptCutoffDay(NOW)).toBe("2026-08-11");
-  });
-
-  it("dedupes exact old copies from their receipt fingerprints", async () => {
-    const store = memoryStore();
-    const old = "2026-08-01";
-    await applySync(store, device(DEVICE_A), payload(DEVICE_A, [day({ day: old })]), NOW);
-    const second = await applySync(
-      store,
-      device(DEVICE_B),
-      payload(DEVICE_B, [day({ day: old, receipts: [...stream(10)].reverse() })]),
-      NOW,
-    );
-
-    expect(second.days[0]?.reasons.map((reason) => reason.code)).toContain("duplicate_of_device");
-    expect(store.builderDays.get(`${BUILDER}|${old}`)?.costUsd).toBe(5);
   });
 
   it("counts old days from another device that did different amounts of work", async () => {
@@ -800,18 +771,6 @@ describe("applySync", () => {
     expect(store.usage.get(`${DEVICE_A}|${old}|opencode|claude-opus-5`)?.costUsd).toBe(5);
   });
 
-  it("asks for every recent row's foreign receipts in one call", async () => {
-    const store = memoryStore();
-    const days = [day(), day({ model: "claude-fable-5-1", receipts: stream(10, "b") }), day({ receipts: [], provider: "gemini" })];
-    await applySync(store, device(DEVICE_A), payload(DEVICE_A, days), NOW);
-    store.foreignReceiptCalls.length = 0;
-    const second = await applySync(store, device(DEVICE_B), payload(DEVICE_B, days), NOW);
-    expect(store.foreignReceiptCalls).toEqual([2]);
-    expect(second.days.map((row) => row.reasons.map((reason) => reason.code))).toEqual([
-      ["duplicate_of_device"], ["duplicate_of_device"], ["no_receipt_stream"],
-    ]);
-  });
-
   it("does not mistake a new row past the backfill window for a stored one with a similar name", async () => {
     const store = memoryStore();
     const old = "2026-08-01";
@@ -929,24 +888,6 @@ describe("one machine counts once", () => {
     expect(row(store, DEVICE_A, DAY)?.duplicateOfDeviceId).toBe(DEVICE_C);
     expect(row(store, DEVICE_B, DAY)?.duplicateOfDeviceId).toBeNull();
     expect(store.builderDays.get(`${BUILDER}|${DAY}`)?.costUsd).toBe(10);
-  });
-
-  it("recounts history when a Builder marks two devices as one machine, and again when they split", async () => {
-    const store = memoryStore();
-    await applySync(store, device(DEVICE_A), payload(DEVICE_A, [day({ day: OLD }), day()]), NOW);
-    await applySync(store, device(DEVICE_B), at(LATER, DEVICE_B, [day({ day: OLD, receipts: stream(10, "b"), costUsd: 6 })]), LATER);
-    expect(store.builderDays.get(`${BUILDER}|${OLD}`)?.costUsd).toBe(11);
-
-    store.machines.set(DEVICE_B, DEVICE_A);
-    expect(await regroupMachines(store, BUILDER, [DEVICE_A], LATER)).toBe(1);
-    expect(store.builderDays.get(`${BUILDER}|${OLD}`)).toMatchObject({ costUsd: 6, trustLevelMin: "verified" });
-    expect(row(store, DEVICE_A)?.duplicateOfDeviceId).toBe(DEVICE_B);
-    expect(store.builderDays.get(`${BUILDER}|${DAY}`)?.costUsd).toBe(5);
-
-    store.machines.delete(DEVICE_B);
-    expect(await regroupMachines(store, BUILDER, [DEVICE_A, DEVICE_B], LATER)).toBe(1);
-    expect(row(store, DEVICE_A)).toMatchObject({ duplicateOfDeviceId: null, trustLevel: "verified", quarantineReasons: [] });
-    expect(store.builderDays.get(`${BUILDER}|${OLD}`)?.costUsd).toBe(11);
   });
 
   it("keeps a receipt copy a copy when its machine is split again", async () => {

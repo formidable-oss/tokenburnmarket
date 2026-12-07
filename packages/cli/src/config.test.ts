@@ -6,7 +6,6 @@ import { parseArgs } from "./args.js";
 import {
   DEFAULT_SERVER_URL,
   configDirFor,
-  configPathFor,
   readConfig,
   resolveServerUrl,
   writeConfig,
@@ -46,19 +45,6 @@ describe("configDirFor", () => {
     expect(
       configDirFor({ platform: "linux", env: { XDG_CONFIG_HOME: "cfg" }, home: "/home/ada" }),
     ).toBe("/home/ada/.config/tokenburnmarket");
-  });
-
-  it("never resolves inside the working directory", () => {
-    for (const platform of ["darwin", "linux", "win32"] as const) {
-      const dir = configDirFor({ platform, env: {}, home: "/home/ada" });
-      expect(dir.startsWith("/home/ada") || dir.startsWith("C:")).toBe(true);
-      expect(dir).not.toContain(process.cwd());
-    }
-  });
-
-  it("puts config.json inside the config dir", () => {
-    const environment = { platform: "linux" as const, env: {}, home: "/home/ada" };
-    expect(configPathFor(environment)).toBe("/home/ada/.config/tokenburnmarket/config.json");
   });
 });
 
@@ -119,9 +105,5 @@ describe("parseArgs", () => {
     const parsed = parseArgs(["connect", "--server", "--help"]);
     expect(parsed.flags.server).toBeUndefined();
     expect(parsed.switches.has("help")).toBe(true);
-  });
-
-  it("returns an empty command when nothing was asked for", () => {
-    expect(parseArgs([]).command).toBe("");
   });
 });

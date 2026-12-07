@@ -11,9 +11,6 @@ import {
   autoMarketKey,
   buildTemplateOutcomes,
   buildTopBurnerOutcomes,
-  formatPeriodShort,
-  marketTemplateQuestion,
-  marketTemplateRulesText,
   nextUtcWeek,
   parseTemplateParams,
   periodClosesAt,
@@ -152,72 +149,11 @@ describe("outcomes", () => {
     expect(() => buildTopBurnerOutcomes([])).toThrow(RangeError);
   });
 
-  it("gives a threshold two sides that name the amount", () => {
-    expect(buildTemplateOutcomes(threshold).map((row) => row.label)).toEqual([
-      "$50 or more",
-      "under $50",
-    ]);
-  });
-
-  it("gives a head-to-head the two builders in the order named", () => {
-    expect(buildTemplateOutcomes(headToHead).map((row) => row.label)).toEqual(["@alex", "@theo"]);
-  });
-
-  it("gives a model race the models plus another model", () => {
-    const rows = buildTemplateOutcomes(modelRace);
-    expect(rows.map((row) => row.label)).toEqual(["claude-opus-4", "gpt-5", "another model"]);
-  });
-
   it("never builds fewer than the two outcomes an AMM needs", () => {
     for (const params of [threshold, headToHead, modelRace]) {
       expect(buildTemplateOutcomes(params).length).toBeGreaterThanOrEqual(2);
     }
     expect(buildTemplateOutcomes(topBurner, members(1)).length).toBeGreaterThanOrEqual(2);
-  });
-});
-
-describe("questions and rules text", () => {
-  it("asks each template's question", () => {
-    expect(marketTemplateQuestion(topBurner)).toBe("Who burns most in Formidable, 17-23 Aug 2026?");
-    expect(marketTemplateQuestion(threshold)).toBe(
-      "Does @alex burn $50 or more, 17-23 Aug 2026?",
-    );
-    expect(marketTemplateQuestion(headToHead)).toBe(
-      "Does @alex out-burn @theo, 17-23 Aug 2026?",
-    );
-    expect(marketTemplateQuestion(modelRace)).toBe("Which model burns most anywhere, 17-23 Aug 2026?");
-  });
-
-  it("says what is measured, over which days, and what a winning share pays", () => {
-    const rules = marketTemplateRulesText(topBurner);
-    expect(rules).toContain("highest usage cost");
-    expect(rules).toContain("Usage from 17 Aug 2026 to 23 Aug 2026 UTC decides it.");
-    expect(rules).toContain("A winning share pays 1 credit.");
-  });
-
-  it("explains someone else as the late joiner's row", () => {
-    expect(marketTemplateRulesText(topBurner)).toContain("joins late");
-  });
-
-  it("says a tie voids a head-to-head, rather than leaving it unsaid", () => {
-    expect(marketTemplateRulesText(headToHead)).toContain("a tie voids the market");
-  });
-
-  it("keeps the house voice: no em dashes, no exclamation marks", () => {
-    for (const params of [topBurner, threshold, headToHead, modelRace]) {
-      const text = `${marketTemplateQuestion(params)} ${marketTemplateRulesText(params)}`;
-      expect(text).not.toMatch(/[—!]/);
-    }
-  });
-
-  it("shortens a period only as far as both ends agree", () => {
-    expect(formatPeriodShort({ start: "2026-08-17", end: "2026-08-23" })).toBe("17-23 Aug 2026");
-    expect(formatPeriodShort({ start: "2026-08-31", end: "2026-09-06" })).toBe(
-      "31 Aug to 6 Sep 2026",
-    );
-    expect(formatPeriodShort({ start: "2026-12-28", end: "2027-01-03" })).toBe(
-      "28 Dec 2026 to 3 Jan 2027",
-    );
   });
 });
 

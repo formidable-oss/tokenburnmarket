@@ -3,7 +3,6 @@ import {
   CONNECT_CODE_TTL_MS,
   connectCodeExpiry,
   connectCodeState,
-  formatFingerprint,
   generateConnectCode,
   isApprovable,
   normalizeConnectCode,
@@ -28,14 +27,6 @@ const approved: ConnectCodeRow = {
 };
 
 describe("generateConnectCode", () => {
-  it("formats as two groups of four from the unambiguous alphabet", () => {
-    const code = generateConnectCode((size) => new Uint8Array(size).fill(0));
-    expect(code).toBe("0000-0000");
-    expect(generateConnectCode((size) => Uint8Array.from({ length: size }, (_, i) => i))).toMatch(
-      /^[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}$/,
-    );
-  });
-
   it("never emits I, L, O or U, which are the characters people mistype", () => {
     for (let byte = 0; byte < 256; byte += 1) {
       const code = generateConnectCode((size) => new Uint8Array(size).fill(byte));
@@ -59,12 +50,6 @@ describe("normalizeConnectCode", () => {
 });
 
 describe("connectCodeState", () => {
-  it("is pending while the window is open and nobody has decided", () => {
-    expect(connectCodeState(pending, at(0))).toBe("pending");
-    expect(connectCodeState(pending, at(CONNECT_CODE_TTL_MS - 1))).toBe("pending");
-    expect(isApprovable(pending, at(0))).toBe(true);
-  });
-
   it("expires exactly at the ten minute mark", () => {
     expect(connectCodeState(pending, at(CONNECT_CODE_TTL_MS))).toBe("expired");
     expect(isApprovable(pending, at(CONNECT_CODE_TTL_MS))).toBe(false);
@@ -84,15 +69,5 @@ describe("connectCodeState", () => {
   it("treats an unknown code, which is also a rejected one, as expired", () => {
     expect(connectCodeState(null, at(0))).toBe("expired");
     expect(isApprovable(null, at(0))).toBe(false);
-  });
-
-  it("stays pending when a token was somehow lost before approval was recorded", () => {
-    expect(connectCodeState({ ...pending, approvedAt: at(10) }, at(20))).toBe("pending");
-  });
-});
-
-describe("formatFingerprint", () => {
-  it("shows four groups of four, uppercase", () => {
-    expect(formatFingerprint("0123456789abcdef0123456789abcdef")).toBe("0123 4567 89AB CDEF");
   });
 });

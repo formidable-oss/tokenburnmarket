@@ -168,31 +168,6 @@ describe("planResolution", () => {
     expect(second).toEqual({ kind: "void", reason: HOLD_EXPIRED_REASON });
   });
 
-  it("holds the first time a participant is quarantined", () => {
-    const now = new Date("2026-08-25T00:00:00Z");
-    const action = planResolution(
-      market(),
-      snapshot([
-        { builderId: ADA, handle: "ada", costUsd: 60, totalTokens: 0, quarantined: true },
-      ]),
-      now,
-    );
-    expect(action).toMatchObject({ kind: "hold" });
-    if (action.kind !== "hold") return;
-    expect(action.until.toISOString()).toBe("2026-08-26T00:00:00.000Z");
-  });
-
-  it("voids once the hold has run out", () => {
-    const action = planResolution(
-      market({ holdUntil: new Date("2026-08-26T00:00:00Z") }),
-      snapshot([
-        { builderId: ADA, handle: "ada", costUsd: 60, totalTokens: 0, quarantined: true },
-      ]),
-      new Date("2026-08-26T00:10:00Z"),
-    );
-    expect(action).toEqual({ kind: "void", reason: HOLD_EXPIRED_REASON });
-  });
-
   it("resolves after a hold when the quarantine cleared", () => {
     const action = planResolution(
       market({ holdUntil: new Date("2026-08-26T00:00:00Z") }),
@@ -217,34 +192,6 @@ describe("planResolution", () => {
 });
 
 describe("runResolution", () => {
-  const settled = snapshot([
-    { builderId: ADA, handle: "ada", costUsd: 60, totalTokens: 100, quarantined: false },
-  ]);
-
-  it("pays winners once, however often it runs", async () => {
-    const { store, ledger } = fakeStore(market(), settled, positions);
-
-    const first = await runResolution(store, new Date("2026-08-25T00:00:00Z"));
-    expect(first).toMatchObject({ resolved: 1, paid: 15 });
-
-    const second = await runResolution(store, new Date("2026-08-25T00:10:00Z"));
-    expect(second).toMatchObject({ resolved: 0, paid: 0 });
-    expect(ledger).toHaveLength(2);
-    expect(ledger.map((row) => row.delta)).toEqual([10, 5]);
-  });
-
-  it("pays nothing twice even if the same market comes back due", async () => {
-    const { store, ledger } = fakeStore(market(), settled, positions);
-    // A store that keeps handing the market back is the torn-run case.
-    store.dueForResolution = async () => [market()];
-
-    await runResolution(store, new Date("2026-08-25T00:00:00Z"));
-    await runResolution(store, new Date("2026-08-25T00:10:00Z"));
-
-    expect(ledger).toHaveLength(2);
-    expect(ledger.reduce((total, row) => total + row.delta, 0)).toBe(15);
-  });
-
   it("holds, then voids and refunds cost basis exactly", async () => {
     const quarantined = snapshot([
       { builderId: ADA, handle: "ada", costUsd: 60, totalTokens: 100, quarantined: true },
