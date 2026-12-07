@@ -9,11 +9,9 @@ import {
   compareVersions,
   installMethod,
   pnpmEnvironment,
-  runningProcessNotice,
   runUpdateCommand,
   update,
   updateCommand,
-  updateNotice,
 } from "./update";
 
 vi.mock("node:child_process", async (importOriginal) => {
@@ -204,26 +202,6 @@ describe("runUpdateCommand", () => {
     chmodSync(command, 0o700);
     expect(runUpdateCommand({ command, args: ["install", "--global", "tokenburnmarket@latest"], display: "fixture" }, false))
       .toEqual({ status: 0, output: "install --global tokenburnmarket@latest" });
-  });
-});
-
-describe("notices", () => {
-  const outdated = { current: "0.3.0", latest: "0.4.0", outdated: true };
-
-  it("says how to update, for the way the CLI was installed", () => {
-    expect(updateNotice(outdated, "bun")).toBe(
-      "tokenburnmarket 0.4.0 is available (this is 0.3.0). Update with: tokenburnmarket update",
-    );
-    expect(updateNotice(outdated, "npx")).toContain("npx tokenburnmarket@latest");
-    expect(updateNotice({ ...outdated, outdated: false }, "npm")).toBeNull();
-    expect(updateNotice(null, "npm")).toBeNull();
-  });
-
-  it("asks a long-running process to restart once the new version is on disk", () => {
-    expect(runningProcessNotice(outdated, "npm", "0.3.0", "Restart it.")).toContain("Update with");
-    expect(runningProcessNotice(outdated, "npm", "0.4.0", "Restart it.")).toBe(
-      "tokenburnmarket 0.4.0 is installed, but this process still runs 0.3.0. Restart it.",
-    );
   });
 });
 

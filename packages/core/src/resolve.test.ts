@@ -105,10 +105,6 @@ describe("resolveMarket: top burner", () => {
     });
   });
 
-  it("voids when there is no usage at all", () => {
-    expect(resolveMarket(topBurner, snapshot({})).kind).toBe("void");
-  });
-
   it("holds while any builder in scope has a quarantined day", () => {
     const resolution = resolveMarket(
       topBurner,

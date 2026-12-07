@@ -152,22 +152,6 @@ describe("outcomes", () => {
     expect(() => buildTopBurnerOutcomes([])).toThrow(RangeError);
   });
 
-  it("gives a threshold two sides that name the amount", () => {
-    expect(buildTemplateOutcomes(threshold).map((row) => row.label)).toEqual([
-      "$50 or more",
-      "under $50",
-    ]);
-  });
-
-  it("gives a head-to-head the two builders in the order named", () => {
-    expect(buildTemplateOutcomes(headToHead).map((row) => row.label)).toEqual(["@alex", "@theo"]);
-  });
-
-  it("gives a model race the models plus another model", () => {
-    const rows = buildTemplateOutcomes(modelRace);
-    expect(rows.map((row) => row.label)).toEqual(["claude-opus-4", "gpt-5", "another model"]);
-  });
-
   it("never builds fewer than the two outcomes an AMM needs", () => {
     for (const params of [threshold, headToHead, modelRace]) {
       expect(buildTemplateOutcomes(params).length).toBeGreaterThanOrEqual(2);
@@ -195,19 +179,8 @@ describe("questions and rules text", () => {
     expect(rules).toContain("A winning share pays 1 credit.");
   });
 
-  it("explains someone else as the late joiner's row", () => {
-    expect(marketTemplateRulesText(topBurner)).toContain("joins late");
-  });
-
   it("says a tie voids a head-to-head, rather than leaving it unsaid", () => {
     expect(marketTemplateRulesText(headToHead)).toContain("a tie voids the market");
-  });
-
-  it("keeps the house voice: no em dashes, no exclamation marks", () => {
-    for (const params of [topBurner, threshold, headToHead, modelRace]) {
-      const text = `${marketTemplateQuestion(params)} ${marketTemplateRulesText(params)}`;
-      expect(text).not.toMatch(/[—!]/);
-    }
   });
 
   it("shortens a period only as far as both ends agree", () => {

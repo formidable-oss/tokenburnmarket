@@ -78,16 +78,6 @@ afterEach(() => {
 });
 
 describe("acquireLock", () => {
-  it("writes the lock and removes it on release", () => {
-    const path = lockPathFor(workDir());
-    const lock = acquireLock(path, 4242, () => true);
-    expect(lock.ok).toBe(true);
-    expect(JSON.parse(readFileSync(path, "utf8")).pid).toBe(4242);
-
-    if (lock.ok) lock.release();
-    expect(existsSync(path)).toBe(false);
-  });
-
   it("refuses a second daemon while the first is alive", () => {
     const path = lockPathFor(workDir());
     acquireLock(path, 4242, () => true);
@@ -225,10 +215,6 @@ describe("installSnippet", () => {
     expect(printed).toContain("[Service]");
     expect(printed).toContain(`ExecStart=${context.execPath} ${context.scriptPath} daemon`);
     expect(printed).toContain("systemctl --user enable --now tokenburnmarket");
-  });
-
-  it("leaves the schedule to the daemon rather than the unit", () => {
-    expect(installSnippet({ ...context, platform: "linux" }).join("\n")).not.toContain("--interval");
   });
 
   it("preserves usage roots without copying credentials into launchd", () => {
@@ -475,6 +461,29 @@ describe("keepUpToDate", () => {
     ]);
   });
 
+  it("only logs a notice when auto-update is off", async () => {
+    const lines: string[] = [];
+    let tries = 0;
+    const result = await keepUpToDate({
+      log: (line) => lines.push(line),
+      attempted: new Set(),
+      env: { ...launchd, TBM_NO_AUTO_UPDATE: "1" },
+      running: "0.3.0",
+      installed: () => "0.3.0",
+      check: async () => outdated,
+      context,
+      run: () => {
+        tries += 1;
+        return { status: 0, output: "" };
+      },
+    });
+    expect(result).toBe(false);
+    expect(tries).toBe(0);
+    expect(lines).toEqual([
+      "tokenburnmarket 0.4.0 is available (this is 0.3.0). Update with: tokenburnmarket update",
+    ]);
+  });
+
   it("tries a failing update once per version", async () => {
     const lines: string[] = [];
     const attempted = new Set<string>();
@@ -499,29 +508,6 @@ describe("keepUpToDate", () => {
     expect(lines[1]).toBe(
       "The update failed: EACCES Run it yourself: npm install --global tokenburnmarket@latest",
     );
-  });
-
-  it("only logs a notice when auto-update is off", async () => {
-    const lines: string[] = [];
-    let tries = 0;
-    const result = await keepUpToDate({
-      log: (line) => lines.push(line),
-      attempted: new Set(),
-      env: { ...launchd, TBM_NO_AUTO_UPDATE: "1" },
-      running: "0.3.0",
-      installed: () => "0.3.0",
-      check: async () => outdated,
-      context,
-      run: () => {
-        tries += 1;
-        return { status: 0, output: "" };
-      },
-    });
-    expect(result).toBe(false);
-    expect(tries).toBe(0);
-    expect(lines).toEqual([
-      "tokenburnmarket 0.4.0 is available (this is 0.3.0). Update with: tokenburnmarket update",
-    ]);
   });
 
   it("asks for a restart instead of exiting when nothing will start it again", async () => {

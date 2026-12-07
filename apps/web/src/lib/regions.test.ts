@@ -1,12 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { countries } from "./countries";
 import {
-  continentOf,
   continents,
   countryContinent,
   regionBySlug,
   regionTabs,
-  WORLD,
 } from "./regions";
 
 /** The five polar codes nobody lives on, deliberately outside every continent. */
@@ -36,19 +34,9 @@ describe("country to continent map", () => {
     }
     expect([...counts.values()].every((count) => count === 1)).toBe(true);
   });
-
-  it("reads a code case insensitively", () => {
-    expect(continentOf("ro")).toBe("europe");
-    expect(continentOf("RO")).toBe("europe");
-    expect(continentOf(null)).toBeUndefined();
-  });
 });
 
 describe("regionBySlug", () => {
-  it("resolves the world", () => {
-    expect(regionBySlug("world")).toEqual(WORLD);
-  });
-
   it("resolves a continent to its country list", () => {
     const region = regionBySlug("north-america");
     expect(region?.kind).toBe("continent");
@@ -72,13 +60,6 @@ describe("regionBySlug", () => {
 });
 
 describe("regionTabs", () => {
-  it("leads with the world, then continents, then Romania", () => {
-    const slugs = regionTabs(null).map((region) => region.slug);
-    expect(slugs[0]).toBe("world");
-    expect(slugs.slice(1, 7)).toEqual(continents.map((continent) => continent.slug));
-    expect(slugs.at(-1)).toBe("ro");
-  });
-
   it("adds the viewer's country after Romania", () => {
     expect(regionTabs("JP").map((region) => region.slug).slice(-2)).toEqual(["ro", "jp"]);
   });

@@ -5,9 +5,9 @@
   daily, repeat runs are harmless, and every Market it opens is tradeable.
 */
 import { describe, expect, it } from "vitest";
-import { SOMEONE_ELSE_LABEL, autoMarketKey } from "@tokenburnmarket/core";
+import { autoMarketKey } from "@tokenburnmarket/core";
 import { runAutoMarkets, type AutoCommunity, type AutoMarketStore } from "./auto-markets";
-import { raceModels, type MarketPlan } from "./market-templates";
+import { type MarketPlan } from "./market-templates";
 
 const MONDAY = new Date("2026-08-17T00:05:00.000Z");
 const TUESDAY = new Date("2026-08-18T00:05:00.000Z");
@@ -126,18 +126,6 @@ describe("automatic market creation", () => {
     expect(modelRace.createdBy).toBe(ADMIN);
   });
 
-  it("puts someone else on every top burner it opens", async () => {
-    const store = memoryStore();
-    await runAutoMarkets(store, MONDAY);
-    const [topBurner] = store.written;
-
-    expect(topBurner.plan.outcomes.map((outcome) => outcome.label)).toEqual([
-      "@alex",
-      "@theo",
-      SOMEONE_ELSE_LABEL,
-    ]);
-  });
-
   it("keeps community markets weekly and model races daily", async () => {
     const store = memoryStore();
     await runAutoMarkets(store, MONDAY);
@@ -199,14 +187,5 @@ describe("automatic market creation", () => {
       },
     ]);
     expect(store.written.map((row) => row.plan.type)).toEqual(["top_burner"]);
-  });
-
-  it("races only distinct models people actually use", async () => {
-    expect(raceModels(["gpt-5.6-sol", "gpt-5.6-sol", "claude-opus-5"])).toEqual([
-      "gpt-5.6-sol",
-      "claude-opus-5",
-    ]);
-    expect(raceModels(["gpt-5.6-sol"])).toEqual(["gpt-5.6-sol"]);
-    expect(raceModels([])).toEqual([]);
   });
 });

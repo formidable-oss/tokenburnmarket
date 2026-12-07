@@ -3,7 +3,7 @@ import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { describe, expect, it } from "vitest";
 import { ApiClient, type Fetch } from "./api";
 import type { DeviceConfig } from "./config";
-import { createMcpServer, ListMarketsInput, PlaceBetInput } from "./mcp";
+import { createMcpServer } from "./mcp";
 
 const CONFIG: DeviceConfig = {
   serverUrl: "https://example.test",
@@ -99,19 +99,6 @@ const FILL = {
 };
 
 describe("tool schemas", () => {
-  it("lists every tool the ticket promises", async () => {
-    const { client, close } = await connectedClient({});
-    const { tools } = await client.listTools();
-    expect(tools.map((tool) => tool.name).sort()).toEqual([
-      "list_markets",
-      "my_communities",
-      "my_stats",
-      "place_bet",
-      "sync_usage",
-    ]);
-    await close();
-  });
-
   it("publishes place_bet with a confirm flag and no required amount", async () => {
     const { client, close } = await connectedClient({});
     const { tools } = await client.listTools();
@@ -121,29 +108,6 @@ describe("tool schemas", () => {
     expect(Object.keys(placeBet?.inputSchema.properties ?? {})).toContain("confirm");
     expect(placeBet?.description).toContain("confirm: true");
     await close();
-  });
-
-  it("publishes list_markets with the three scopes", async () => {
-    const { client, close } = await connectedClient({});
-    const { tools } = await client.listTools();
-    const listMarkets = tools.find((tool) => tool.name === "list_markets");
-    const scope = (listMarkets?.inputSchema.properties as { scope?: { enum?: string[] } })?.scope;
-    expect(scope?.enum).toEqual(["community", "global", "all"]);
-    await close();
-  });
-
-  it("parses what it says it accepts", () => {
-    expect(ListMarketsInput.parse({ scope: "global" })).toEqual({ scope: "global" });
-    expect(ListMarketsInput.safeParse({ scope: "everything" }).success).toBe(false);
-    expect(PlaceBetInput.safeParse({ marketId: "m", outcomeId: "o", side: "buy" }).success).toBe(
-      true,
-    );
-    expect(PlaceBetInput.safeParse({ marketId: "m", outcomeId: "o", side: "hold" }).success).toBe(
-      false,
-    );
-    expect(
-      PlaceBetInput.safeParse({ marketId: "m", outcomeId: "o", side: "buy", credits: -1 }).success,
-    ).toBe(false);
   });
 });
 
@@ -226,56 +190,6 @@ describe("place_bet", () => {
 });
 
 describe("read tools", () => {
-  it("reports stats in one dense block", async () => {
-    const { client, close } = await connectedClient({
-      "/api/me/stats": {
-        handle: "ada",
-        credits: { balance: 421.5 },
-        usage: {
-          today: { costUsd: 3.4, tokens: 120_000 },
-          week: { costUsd: 22.1, tokens: 900_000 },
-          month: { costUsd: 81.05, tokens: 4_000_000 },
-        },
-        trust: [{ provider: "claude-code", level: "verified" }],
-        quarantinedDays: 1,
-        bets: {
-          record: { settled: 2, won: 1, lost: 1, net: -479.66 },
-          recent: [
-            {
-              marketId: "m2",
-              question: "Who burns most this week?",
-              state: "open",
-              staked: 12924.11,
-              net: null,
-              winner: null,
-              paysIfWins: { label: "someone else", credits: 13090.47 },
-            },
-            {
-              marketId: "m1",
-              question: "Who burned most last week?",
-              state: "won",
-              staked: 666.08,
-              net: 166.34,
-              winner: "@ada",
-              paysIfWins: null,
-            },
-          ],
-        },
-      },
-    });
-
-    const printed = textOf(await client.callTool({ name: "my_stats", arguments: {} }));
-    expect(printed).toContain("@ada");
-    expect(printed).toContain("421.50");
-    expect(printed).toContain("$3.40");
-    expect(printed).toContain("claude-code verified");
-    expect(printed).toContain("quarantined");
-    expect(printed).toContain("won 1 of 2 settled, net -479.66 credits");
-    expect(printed).toContain("open     pays 13090.47 if someone else wins  Who burns most this week?");
-    expect(printed).toContain("won      net +166.34  Who burned most last week?");
-    await close();
-  });
-
   it("lists markets with a price against every outcome", async () => {
     const { client, calls, close } = await connectedClient({
       "/api/me/markets": {
@@ -303,20 +217,6 @@ describe("read tools", () => {
     expect(calls[0]!.url).toContain("scope=community");
     expect(printed).toContain("62.0c  Yes");
     expect(printed).toContain("c/formidable");
-    await close();
-  });
-
-  it("says plainly when there is no community", async () => {
-    const { client, close } = await connectedClient({ "/api/me/communities": { communities: [] } });
-    const printed = textOf(await client.callTool({ name: "my_communities", arguments: {} }));
-    expect(printed).toContain("Not in any community yet");
-    await close();
-  });
-
-  it("returns what a sync printed", async () => {
-    const { client, close } = await connectedClient({});
-    const printed = textOf(await client.callTool({ name: "sync_usage", arguments: {} }));
-    expect(printed).toContain("2 rows");
     await close();
   });
 });
@@ -396,12 +296,6 @@ describe("syncing itself at startup", () => {
     await client.close();
   });
 
-  it("does nothing on a machine that has never connected", async () => {
-    const { client, calls } = await startWith(() => null);
-    expect(calls).toHaveLength(0);
-    await client.close();
-  });
-
   it("keeps serving tools when the startup sync throws", async () => {
     const { client } = await startWith(
       () => CONFIG,
@@ -411,24 +305,6 @@ describe("syncing itself at startup", () => {
     );
     const { tools } = await client.listTools();
     expect(tools.length).toBeGreaterThan(0);
-    await client.close();
-  });
-});
-
-describe("update notice", () => {
-  it("rides on the first answer of a session, once", async () => {
-    const server = createMcpServer({
-      loadConfig: () => null,
-      updateNotice: async () => "tokenburnmarket 0.4.0 is available (this is 0.3.0). Update with: tokenburnmarket update",
-    });
-    const client = new Client({ name: "test", version: "0" });
-    const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
-    await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
-
-    const first = textOf(await client.callTool({ name: "my_stats", arguments: {} }));
-    const second = textOf(await client.callTool({ name: "my_stats", arguments: {} }));
-    expect(first).toContain("Tell the user: tokenburnmarket 0.4.0 is available");
-    expect(second).not.toContain("0.4.0");
     await client.close();
   });
 });

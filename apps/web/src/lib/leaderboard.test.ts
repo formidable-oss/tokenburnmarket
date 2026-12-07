@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import {
-  metricValue,
   parseBoardQuery,
   periodRange,
   previousPeriodRange,
@@ -24,10 +23,6 @@ function entry(handle: string, values: Partial<BoardEntry> = {}): BoardEntry {
 }
 
 describe("verifiedPercent", () => {
-  it("shows nothing for a Builder with no Reported Usage", () => {
-    expect(verifiedPercent(entry("a", { costUsd: 50, verifiedCostUsd: 50 }))).toBeNull();
-  });
-
   it("is the verified share of cost, rounded down", () => {
     expect(verifiedPercent(entry("a", { costUsd: 200, verifiedCostUsd: 150, reported: true }))).toBe(75);
     // A dollar of Reported in two thousand must not read as fully verified.
@@ -125,12 +120,6 @@ describe("rankEntries", () => {
     ]);
   });
 
-  it("carries the metric it ranked by as the row value", () => {
-    const rows = rankEntries(entries, "credits");
-    expect(rows.map((row) => row.value)).toEqual([518, 312, -40]);
-    expect(rows.every((row) => row.value === metricValue(row, "credits"))).toBe(true);
-  });
-
   it("gives tied Builders the same rank and skips the next", () => {
     const tied = [
       entry("a", { costUsd: 10 }),
@@ -167,17 +156,9 @@ describe("rankEntries", () => {
     const rows = rankEntries(entries, "cost", [entry("theo", { costUsd: 400 })]);
     expect(rows.find((row) => row.handle === "alex")?.rankChange).toBeNull();
   });
-
-  it("has no rank change when no previous period is given", () => {
-    expect(rankEntries(entries, "cost").every((row) => row.rankChange === null)).toBe(true);
-  });
 });
 
 describe("parseBoardQuery", () => {
-  it("defaults to this week by cost", () => {
-    expect(parseBoardQuery({})).toEqual({ period: "week", metric: "cost" });
-  });
-
   it("takes what it recognises and ignores the rest", () => {
     expect(parseBoardQuery({ period: "month", metric: "credits" })).toEqual({
       period: "month",

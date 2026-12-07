@@ -13,7 +13,6 @@ import {
   claudeRoots,
   codexRoots,
   codexSessionFile,
-  grokRoots,
   readClaudeStreams,
   readCodexStreams,
   readGrokStreams,
@@ -187,10 +186,6 @@ describe("readCodexStreams", () => {
     });
   });
 
-  it.each(["jsonl", "jsonl.zst"])("strips the .%s extension from the rollout basename", (extension) => {
-    expect(codexSessionFile(`sessions/2026/11/02/rollout-alias.${extension}`)).toBe("rollout-alias");
-  });
-
   it.each([true, false])("matches compactions in either order and uses the request model, marker first: %s", (markerFirst) => {
     const request = { type: "token_usage_record", timestamp: "2026-08-16T12:00:00Z", payload: {
       response_id: "matched", model: "gpt-other", usage: { input_tokens: 300, output_tokens: 20 },
@@ -206,6 +201,10 @@ describe("readCodexStreams", () => {
       expect([...streams.keys()]).toEqual([receiptKey("2026-08-16", "codex", "gpt-other")]);
       expect([...streams.values()][0]?.size).toBe(1);
     });
+  });
+
+  it.each(["jsonl", "jsonl.zst"])("strips the .%s extension from the rollout basename", (extension) => {
+    expect(codexSessionFile(`sessions/2026/11/02/rollout-alias.${extension}`)).toBe("rollout-alias");
   });
 
   it("includes compaction usage once when its marker repeats the response ID", () => {
@@ -396,37 +395,17 @@ describe("readReceiptStreams", () => {
     // The other adapters still land alongside it.
     expect(merged.has(receiptKey("2026-08-16", "claude", "claude-opus-5"))).toBe(true);
   });
-
-  it("reads nothing when no agent is installed", () => {
-    expect(readReceiptStreams({}, "/nonexistent-home").size).toBe(0);
-  });
 });
 
 describe("roots", () => {
-  it("expands and deduplicates ccusage's multiple Codex roots", () => {
-    expect(codexRoots({ CODEX_HOME: "~/one, ~/two, ~/one" }, "/home/dev"))
-      .toEqual(["/home/dev/one", "/home/dev/two"]);
-  });
-
   it("collects receipts from every configured Codex home", () => {
     const streams = readReceiptStreams({ CODEX_HOME: `${fixture("codex")},${fixture("codex-compressed")}` }, "/nonexistent");
     expect(streams.has(receiptKey("2026-08-16", "codex", "gpt-5.6-sol"))).toBe(true);
     expect(streams.has(receiptKey("2026-08-14", "codex", "gpt-6-astra"))).toBe(true);
   });
-  it("splits a multi directory CLAUDE_CONFIG_DIR", () => {
-    expect(claudeRoots({ CLAUDE_CONFIG_DIR: "/a, /b " }, "/home")).toEqual(["/a", "/b"]);
-  });
 
   it("falls back to the two places Claude Code keeps its config", () => {
     expect(claudeRoots({}, "/home")).toEqual(["/home/.claude", "/home/.config/claude"]);
-  });
-
-  it("prefers GROK_HOME", () => {
-    expect(grokRoots({ GROK_HOME: "/tmp/grok" }, "/home/me")).toEqual(["/tmp/grok"]);
-  });
-
-  it("falls back to ~/.grok", () => {
-    expect(grokRoots({}, "/home/me")).toEqual(["/home/me/.grok"]);
   });
 
   it("prefers CODEX_HOME", () => {

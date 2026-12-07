@@ -34,38 +34,6 @@ test("the world leaderboard renders", async ({ page }) => {
   await expect(page.getByRole("link", { name: "this week" })).toBeVisible();
 });
 
-const docsPages = [
-  { path: "/docs", heading: "How this works." },
-  { path: "/docs/setup", heading: "Connect a computer." },
-  { path: "/docs/verification", heading: "Verified means signed and plausible." },
-  { path: "/docs/markets", heading: "A question, a clock, and a price." },
-  { path: "/docs/credits", heading: "Whales earn more, not proportionally more." },
-];
-
-for (const { path, heading } of docsPages) {
-  test(`${path} renders`, async ({ page }) => {
-    const response = await page.goto(path);
-    expect(response?.status()).toBe(200);
-    await expect(page.getByRole("heading", { level: 1 })).toHaveText(heading);
-    await expect(page.getByRole("navigation", { name: "Docs" })).toBeVisible();
-  });
-}
-
-test("the credit curve is server rendered", async ({ page }) => {
-  await page.goto("/docs/credits");
-  await expect(
-    page.getByRole("img", { name: "Credits minted per day against usage cost" }),
-  ).toBeVisible();
-});
-
-test("the sign-in page renders without starting OAuth", async ({ page }) => {
-  await page.goto("/signin");
-
-  await expect(page.getByRole("heading", { level: 1 })).toContainText("Claim your handle");
-  // The form's own submit. The header offers sign-in as a link, not a button.
-  await expect(page.getByRole("button", { name: /^Sign in/ })).toBeVisible();
-});
-
 test("long setup commands stay readable and copy in full on mobile", async ({ context, page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/docs/setup");

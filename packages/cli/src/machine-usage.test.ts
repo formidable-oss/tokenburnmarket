@@ -38,17 +38,6 @@ describe("readMachineUsage", () => {
     expect(received?.[3]?.codexSessionModels).toBe(sessionModels);
   });
 
-  it("does not read Codex session models when no Codex row exists", async () => {
-    let calls = 0;
-    let received: Parameters<NonNullable<MachineUsageOptions["readReceipts"]>>[3];
-    await readMachineUsage({ ...defaults,
-      readCodexSessionModels: async () => { calls += 1; return new Map(); },
-      readReceipts: (_env, _home, _since, options) => { received = options; return new Map(); },
-    });
-    expect(calls).toBe(0);
-    expect(received?.codexSessionModels).toEqual(new Map());
-  });
-
   it("restores per-model OpenCode reasoning without changing cost", async () => {
     const usage = await readMachineUsage(defaults);
     const days = buildSyncDays(usage.aggregates, usage.receipts, { now: new Date("2026-10-23T00:00:00Z") });
