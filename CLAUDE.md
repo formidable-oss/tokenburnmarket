@@ -4,6 +4,10 @@ Read first: `CONTEXT.md` (vocabulary), `docs/adr/` (decisions), `docs/superpower
 
 Commands: `pnpm dev`, `pnpm check`, `pnpm test`, `pnpm build` (all from the repo root, run across the workspace).
 
+Rules that hold for every change:
+- No migration, script or query may change usage, credits or scores for named Builders. Fix the rule for everyone or leave the data alone (`docs/adr/0011-corrections-apply-to-everyone.md`). Close pull requests that ask for an exception.
+- Prices come only from `apps/web/scripts/refresh-usage-pricing.mjs`. Never type a rate by hand.
+
 ## Design Context
 
 ### Users

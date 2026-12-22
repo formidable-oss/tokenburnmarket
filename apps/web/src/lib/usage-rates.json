@@ -77,6 +77,7 @@
     "gemini-4-argon": [4, 0.2, 4, 20, 20],
     "gemini-4-carbon": [4, 0.2, 4, 20, 20],
     "gemini-4-helium": [1.5, 0.075, 1.5, 7.5, 7.5],
+    "gemini-4-helium-eap": [1.5, 0.075, 1.5, 7.5, 7.5],
     "gemini-4-hydrogen": [1.5, 0.075, 1.5, 7.5, 7.5],
     "gemini-4-neon": [3, 0.15, 3, 15, 15],
     "gemini-flash-latest": [0.75, 0.075, 0.75, 3.75, 3.75],

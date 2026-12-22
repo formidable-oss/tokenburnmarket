@@ -14,7 +14,7 @@ const sample = {
 
 describe("server usage pricing", () => {
   it("pins one auditable snapshot and a policy revision", () => {
-    expect(PRICE_VERSION).toBe("litellm-d72be3331a65-v1");
+    expect(PRICE_VERSION).toBe(`litellm-${snapshot.revision.slice(0, 12)}-v1`);
     expect(snapshot.source).toContain(`/${snapshot.revision}/`);
     for (const [model, prices] of Object.entries(snapshot.usdPerMillion)) {
       expect(prices, model).toHaveLength(5);

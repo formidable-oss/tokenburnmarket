@@ -310,6 +310,35 @@ describe("paging", () => {
     return { fetch: fetchImpl, pages };
   }
 
+  it("sends a day again while its model has no price, even when later pages pass", async () => {
+    const { path } = freshConfig();
+    const days = ["2026-08-17", "2026-08-21", "2026-08-22"].map((day) => ({ ...ONE_DAY[0]!, day }));
+    const windows: (string | undefined)[] = [];
+    let priced = false;
+    const run = () => sync({
+      configPath: path, now: () => NOW, env: ENV, home: tmpdir(), maxPayloadBytes: 1,
+      readUsage: async (options) => { windows.push(options?.since); return days; },
+      fetch: (async (_input: RequestInfo | URL, init?: RequestInit) => {
+        const [day] = (JSON.parse(String(init?.body)) as { payload: { days: { day: string }[] } }).payload.days;
+        const refused = !priced && day!.day === "2026-08-17";
+        return Response.json({
+          days: [{ ...day, trustLevel: refused ? "quarantined" : "verified",
+            reasons: refused ? [{ code: "unknown_price", message: "No price." }] : [] }],
+          nextWatermark: refused ? null : day!.day,
+        });
+      }) as typeof fetch,
+      log: () => {},
+    });
+    const watermark = () => (JSON.parse(readFileSync(path, "utf8")) as DeviceConfig).lastSyncedDay;
+
+    await run();
+    expect(watermark()).toBe("2026-08-19");
+    priced = true;
+    await run();
+    expect(windows[1]).toBe("2026-08-17");
+    expect(watermark()).toBe("2026-08-22");
+  });
+
   it("splits an upload that would not fit into ascending pages", async () => {
     const { path } = freshConfig();
     const server = pagingServer();

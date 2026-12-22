@@ -30,7 +30,9 @@ New scoring is limited to the seven UTC days for which individual receipts can b
 
 ## Prices
 
-`apps/web/src/lib/usage-rates.json` pins a LiteLLM revision and source digest. The server multiplies each disjoint counter by its standard rate and rounds the combined cost once to six decimals. Unknown prices receive no score. The result is a comparable estimate. Invoices may include discounts, context tiers, speed premiums and other charges. Never import new prices during sync or build. For an update, review the revision and checksum in `apps/web/scripts/refresh-usage-pricing.mjs`, run the script, inspect the diff and run the pricing tests.
+`apps/web/src/lib/usage-rates.json` pins a LiteLLM revision and source digest. The server multiplies each disjoint counter by its standard rate and rounds the combined cost once to six decimals. Unknown prices receive no score. The result is a comparable estimate. Invoices may include discounts, context tiers, speed premiums and other charges. Never import new prices during sync or build.
+
+A model without a price scores nothing, so new prices have to arrive before the seven-day window closes. To update, run `node apps/web/scripts/refresh-usage-pricing.mjs --latest`, compare the printed changes with the maker's price page and run the pricing tests. A model that LiteLLM removes keeps its last price. From collector 0.7.1, a day refused only for a missing price is sent again on every sync until the price is there or the window closes.
 
 ## Optional independent reporting
 

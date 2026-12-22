@@ -7,6 +7,7 @@
 import { homedir } from "node:os";
 import { dirname } from "node:path";
 import {
+  BACKFILL_WINDOW_DAYS,
   checkPlausibility,
   createSignedSync,
   inSyncWindow,
@@ -24,7 +25,7 @@ import {
 import type { SyncDay, SyncPayload, SyncTrigger, TrustLevel } from "@tokenburnmarket/core";
 import { antigravityCalls } from "./antigravity.js";
 import { readUsageAggregates } from "./ccusage.js";
-import { buildSyncDays, windowStart } from "./collect.js";
+import { buildSyncDays, shiftDay, windowStart } from "./collect.js";
 import { currentConfigPath, readConfig, writeConfig } from "./config.js";
 import { fullerTurns, largestFirst, readLiveTurns, type TranscriptCall } from "./live-usage.js";
 import { readReceiptStreams, receiptKey } from "./receipts.js";
@@ -32,6 +33,19 @@ import { acquireSyncLock } from "./sync-lock.js";
 import { usageEnvironment } from "./usage-environment.js";
 import { readT3Turns } from "./t3-turns.js";
 import { readMachineUsage, type MachineUsage } from "./machine-usage.js";
+
+/**
+ * Hold the watermark back while a day waits for its model's price, so every
+ * Sync sends that day again until the price is added. Days leave the scoring
+ * window after a week, which ends the wait for a model that never gets one.
+ */
+function keepUnpriced(watermark: string | null, outcomes: readonly DayOutcome[]): string | null {
+  const waiting = outcomes.filter((row) => row.reasons.some((reason) => reason.code === "unknown_price"));
+  if (watermark === null || waiting.length === 0) return watermark;
+  const first = waiting.map((row) => row.day).sort()[0]!;
+  const latest = shiftDay(first, BACKFILL_WINDOW_DAYS);
+  return latest < watermark ? latest : watermark;
+}
 
 /** One row of the server's answer, or of the local preview a dry run prints. */
 interface DayOutcome {
@@ -424,7 +438,7 @@ async function syncLocked(options: SyncOptions): Promise<number> {
       continue;
     }
     outcomes.push(...result.days);
-    if (refused.length === 0) watermark = result.nextWatermark ?? watermark;
+    if (refused.length === 0) watermark = keepUnpriced(result.nextWatermark ?? watermark, outcomes);
     writeConfig({ ...config, lastSyncedDay: watermark, lastSyncedAt: now.toISOString() }, configPath);
   }
 

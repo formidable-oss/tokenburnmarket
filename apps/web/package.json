@@ -10,7 +10,7 @@
     "check": "next typegen && tsc --noEmit",
     "test": "vitest run --passWithNoTests",
     "db:generate": "drizzle-kit generate",
-    "db:migrate": "drizzle-kit migrate",
+    "db:migrate": "vitest run src/db/migration-guard.test.ts && drizzle-kit migrate",
     "mint:run": "node --env-file=.env.local scripts/mint-run.mjs",
     "e2e": "playwright test",
     "e2e:setup": "playwright test --config playwright.setup.config.ts"
