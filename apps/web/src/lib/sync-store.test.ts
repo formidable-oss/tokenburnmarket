@@ -9,7 +9,7 @@
 import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { and, eq, inArray, sql } from "drizzle-orm";
-import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { generateDeviceKeyPair, createSignedSync, SYNC_TRIGGER_HEADER, type SyncDay, type SyncPayload } from "@tokenburnmarket/core";
 import { db } from "@/db";
 import { builderDays, builders, devices, quarantineReviews, runtimeTurns, usageDays } from "@/db/schema";
@@ -358,6 +358,8 @@ describe.skipIf(!connected)("the Drizzle Sync store", () => {
 
 describe.skipIf(!connected)("production measurement and storage", () => {
   const identities: string[] = [];
+  beforeEach(() => { vi.stubEnv("AUTH_SECRET", "test-only-signing-secret-for-the-route"); });
+  afterEach(() => { vi.unstubAllEnvs(); });
   function observed(overrides: Partial<SyncDay> = {}): SyncDay {
     const hash = randomBytes(32).toString("hex");
     identities.push(hash);
@@ -429,6 +431,102 @@ describe.skipIf(!connected)("production measurement and storage", () => {
     expect(answer.days[0]).toMatchObject({ measurement: "runtime", trustLevel: "verified", reasons: [] });
     expect(await usageRow(a.id, DAY)).toMatchObject({ outputTokens: 500, receiptCount: 800, trustLevel: "verified" });
     expect(await rolledCost(builderId, DAY)).toBe(priceUsage({ ...row, ...row.turns![0]! }));
+  });
+
+  /** A day of `count` turns cut into three parts in hash order, with the price of all of them. */
+  function dayInParts(count = 9) {
+    const turns = Array.from({ length: count }, (_, i) => ({ hash: randomBytes(32).toString("hex"), inputTokens: 100 + i,
+      cachedInputTokens: 1000, cacheWriteTokens: 100, outputTokens: 50 + i, reasoningTokens: 0 }))
+      .sort((a, b) => (a.hash < b.hash ? -1 : 1));
+    identities.push(...turns.map((turn) => turn.hash));
+    const row = day({ receipts: stream(800) });
+    const sum = (key: "inputTokens" | "cachedInputTokens" | "cacheWriteTokens" | "outputTokens") => turns.reduce((n, turn) => n + turn[key], 0);
+    const total = priceUsage({ ...row, inputTokens: sum("inputTokens"), cachedInputTokens: sum("cachedInputTokens"),
+      cacheWriteTokens: sum("cacheWriteTokens"), outputTokens: sum("outputTokens") });
+    const size = Math.ceil(count / 3);
+    return { row, turns, total, parts: [0, 1, 2].map((i) => turns.slice(i * size, (i + 1) * size)) };
+  }
+
+  it("adds up a day in parts, whether one is repeated, arrives twice at once or starts over", async () => {
+    const { device, builderId } = await seed();
+    const a = device(0);
+    const { row, parts, total, turns } = dayInParts();
+    const send = async (part: SyncDay["turns"], continues?: string) => (await applySync(measuredStore, a, {
+      ...payload(a.id, [{ ...row, turns: part, ...(continues && { continues }) }]), version: 2 }, NOW)).days[0]!;
+
+    const first = await send(parts[0]);
+    const afterFirst = await rolledCost(builderId, DAY);
+    expect(afterFirst).toBe(first.costUsd);
+    const [second, again] = await Promise.all([send(parts[1], first.continues), send(parts[1], first.continues)]);
+    expect(again.costUsd).toBe(second.costUsd);
+    // The last part and a late copy of the second land together. The larger sum stays.
+    const [last] = await Promise.all([send(parts[2], second.continues), send(parts[1], first.continues)]);
+    expect(last.costUsd).toBe(total);
+    expect(await rolledCost(builderId, DAY)).toBe(total);
+
+    // The next sync broke off after its first part: the day keeps its score.
+    const restart = await send(parts[0]);
+    expect(restart).toMatchObject({ costUsd: total, trustLevel: "verified" });
+    expect(restart.continues).toBeTruthy();
+    expect(await rolledCost(builderId, DAY)).toBe(total);
+
+    // And finishing it counts nothing a second time.
+    const resumed = await send(parts[1], restart.continues);
+    await send(parts[2], resumed.continues);
+    expect(await rolledCost(builderId, DAY)).toBe(total);
+    expect(await usageRow(a.id, DAY)).toMatchObject({ outputTokens: turns.reduce((n, turn) => n + turn.outputTokens, 0) });
+  });
+
+  it("stores the receipts of a day that grew, so another device cannot count it again", async () => {
+    const { device, builderId } = await seed();
+    const [a, b] = [device(0), device(1)];
+    const { row, parts, turns } = dayInParts();
+    const chain = async (day: SyncDay) => {
+      let note: string | undefined;
+      for (const part of parts) {
+        note = (await applySync(measuredStore, a, { ...payload(a.id, [{ ...day, turns: part, ...(note && { continues: note }) }]),
+          version: 2 }, NOW)).days[0]!.continues;
+      }
+    };
+    await chain({ ...row, receipts: stream(20) });
+    parts[2]!.push({ ...turns[0]!, hash: "f".repeat(8) + randomBytes(28).toString("hex") });
+    identities.push(parts[2]!.at(-1)!.hash);
+    await chain({ ...row, receipts: stream(30) });
+    const total = await rolledCost(builderId, DAY);
+    expect(await usageRow(a.id, DAY)).toMatchObject({ receiptCount: 30 });
+
+    // The same work read from another source: the same receipts under other turn hashes.
+    const again = turns.map((turn) => ({ ...turn, hash: randomBytes(32).toString("hex") }));
+    identities.push(...again.map((turn) => turn.hash));
+    const copy = await applySync(measuredStore, b, { ...payload(b.id, [{ ...row, receipts: stream(30), turns: again }]), version: 2 }, NOW);
+    expect(copy.days[0]).toMatchObject({ costUsd: 0 });
+    expect(await rolledCost(builderId, DAY)).toBe(total);
+  });
+
+  it("keeps an older collector's single upload working next to parts", async () => {
+    const { device, builderId } = await seed();
+    const a = device(0);
+    const { row, turns, total } = dayInParts();
+    const answer = await applySync(measuredStore, a, { ...payload(a.id, [{ ...row, turns }]), version: 2 }, NOW);
+    expect(answer.days[0]).toMatchObject({ costUsd: total, measurement: "runtime" });
+    await applySync(measuredStore, a, { ...payload(a.id, [{ ...row, turns: turns.slice(0, 2) }]), version: 2 }, NOW);
+    expect(await rolledCost(builderId, DAY)).toBe(total);
+  });
+
+  it("leaves a day alone once its claims have expired", async () => {
+    const { device, builderId } = await seed();
+    const a = device(0);
+    const { row, parts, total } = dayInParts();
+    let note: string | undefined;
+    for (const part of parts) {
+      note = (await applySync(measuredStore, a, { ...payload(a.id, [{ ...row, turns: part, ...(note && { continues: note }) }]),
+        version: 2 }, NOW)).days[0]!.continues;
+    }
+    await db.delete(runtimeTurns).where(inArray(runtimeTurns.hash, identities));
+    const later = new Date(NOW.getTime() + 8 * 86_400_000);
+    const answer = await applySync(measuredStore, a, { ...payload(a.id, [{ ...row, turns: parts[0] }]), version: 2 }, later);
+    expect(answer.days[0]).toMatchObject({ reasons: [{ code: "evidence_window" }] });
+    expect(await rolledCost(builderId, DAY)).toBe(total);
   });
 
   it("allows only one concurrent claimant even on different accounts", async () => {

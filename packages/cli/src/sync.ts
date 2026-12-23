@@ -22,7 +22,7 @@ import {
   SyncDaySchema,
   SyncPayloadSchema,
 } from "@tokenburnmarket/core";
-import type { SyncDay, SyncPayload, SyncTrigger, TrustLevel } from "@tokenburnmarket/core";
+import type { RuntimeTurn, SyncDay, SyncPayload, SyncTrigger, TrustLevel } from "@tokenburnmarket/core";
 import { antigravityCalls } from "./antigravity.js";
 import { readUsageAggregates } from "./ccusage.js";
 import { buildSyncDays, shiftDay, windowStart } from "./collect.js";
@@ -41,9 +41,13 @@ import { readMachineUsage, type MachineUsage } from "./machine-usage.js";
  */
 function keepUnpriced(watermark: string | null, outcomes: readonly DayOutcome[]): string | null {
   const waiting = outcomes.filter((row) => row.reasons.some((reason) => reason.code === "unknown_price"));
-  if (watermark === null || waiting.length === 0) return watermark;
-  const first = waiting.map((row) => row.day).sort()[0]!;
-  const latest = shiftDay(first, BACKFILL_WINDOW_DAYS);
+  return holdBack(watermark, waiting.map((row) => row.day));
+}
+
+/** The newest watermark from which the next Sync still sends all of `days` again. */
+function holdBack(watermark: string | null, days: readonly string[]): string | null {
+  if (watermark === null || days.length === 0) return watermark;
+  const latest = shiftDay([...days].sort()[0]!, BACKFILL_WINDOW_DAYS);
   return latest < watermark ? latest : watermark;
 }
 
@@ -56,6 +60,8 @@ interface DayOutcome {
   model: string;
   trustLevel: TrustLevel;
   reasons: { code: string; message: string }[];
+  /** The server's note for the next part of this day. Servers that cannot add parts up send none. */
+  continues?: string;
 }
 
 interface SyncResponse {
@@ -126,6 +132,28 @@ export function pageDays(
   }
   if (page.length > 0) pages.push(page);
   return pages;
+}
+
+/** Bounds what one day may upload. Past it the smallest records are left out. */
+export const MAX_DAY_PARTS = 20;
+
+/** Room for the envelope around a part, the server's note included. */
+const PART_OVERHEAD_BYTES = 2_048;
+
+/**
+ * Cut a day's turns into parts that each fit in one upload next to the row and
+ * all its receipts. A partial receipt stream would change dedupe. The server
+ * takes the turns in ascending hash order, so none can count twice.
+ */
+export function splitTurns(day: SyncDay, turns: readonly RuntimeTurn[], maxBytes = MAX_PAYLOAD_BYTES): RuntimeTurn[][] {
+  const budget = maxBytes - Buffer.byteLength(JSON.stringify({ ...day, turns: [] })) - PART_OVERHEAD_BYTES;
+  const widest = turns.reduce((max, turn) => Math.max(max, Buffer.byteLength(JSON.stringify(turn)) + 1), 1);
+  const perPart = Math.min(MAX_RUNTIME_TURNS, Math.max(0, Math.floor(budget / widest)));
+  const sent = largestFirst(turns).slice(0, perPart * MAX_DAY_PARTS)
+    .sort((a, b) => (a.hash < b.hash ? -1 : a.hash > b.hash ? 1 : 0));
+  const parts: RuntimeTurn[][] = [];
+  for (let i = 0; i < sent.length; i += perPart) parts.push(sent.slice(i, i + perPart));
+  return parts;
 }
 
 /** "2 minutes ago", for the one line a skipped sync prints. */
@@ -327,14 +355,17 @@ async function syncLocked(options: SyncOptions): Promise<number> {
   // A row the server would refuse is left out with a note, so one bad estimate
   // cannot hold back every other day.
   const days: SyncDay[] = [];
+  /** Every turn of the days that carry only their largest ones in the first upload. */
+  const oversized = new Map<SyncDay, RuntimeTurn[]>();
   const skipped: string[] = [];
   for (const day of buildSyncDays(aggregates, receipts, { now, start })) {
     const key = receiptKey(day.day, day.provider, day.model);
     const turns = fullerTurns(observations.get(key), live.get(key));
+    let cut = false;
     if (turns?.length && day.receipts.length && !day.onlyIfMissing) {
       // Preserve whole turns, even on a day near the per-request byte limit.
       // Keep every transcript receipt: a partial stream would change dedupe.
-      const budget = MAX_PAYLOAD_BYTES - Buffer.byteLength(JSON.stringify(day)) - 512;
+      const budget = (options.maxPayloadBytes ?? MAX_PAYLOAD_BYTES) - Buffer.byteLength(JSON.stringify(day)) - 512;
       let used = 0;
       const fitting = [];
       for (const turn of largestFirst(turns)) {
@@ -343,13 +374,18 @@ async function syncLocked(options: SyncOptions): Promise<number> {
         fitting.push(turn);
       }
       if (fitting.length) day.turns = fitting;
-      if (fitting.length < turns.length) {
-        log(`${day.day} ${day.provider} ${day.model} exceeds the upload limit. Sending ${fitting.length} of ${turns.length} runtime records.`);
+      cut = fitting.length < turns.length;
+      if (cut) {
+        log(`${day.day} ${day.provider} ${day.model} exceeds the upload limit. Sending the largest ${fitting.length} of ${turns.length} runtime records first.`);
       }
     }
     const parsed = SyncDaySchema.safeParse(day);
-    if (parsed.success) days.push(day);
-    else skipped.push(`${day.day} ${day.provider} ${day.model}: ${parsed.error.issues[0]?.message ?? "invalid"}`);
+    if (parsed.success) {
+      days.push(day);
+      if (cut) oversized.set(day, turns!);
+    } else {
+      skipped.push(`${day.day} ${day.provider} ${day.model}: ${parsed.error.issues[0]?.message ?? "invalid"}`);
+    }
   }
   if (skipped.length > 0) {
     log(`Skipping ${skipped.length === 1 ? "1 row" : `${skipped.length} rows`} the server would refuse:`);
@@ -440,6 +476,63 @@ async function syncLocked(options: SyncOptions): Promise<number> {
     outcomes.push(...result.days);
     if (refused.length === 0) watermark = keepUnpriced(result.nextWatermark ?? watermark, outcomes);
     writeConfig({ ...config, lastSyncedDay: watermark, lastSyncedAt: now.toISOString() }, configPath);
+  }
+
+  // What scored above is safe. Now add the rest of the days that did not fit,
+  // today first. A failure here never fails the sync: the scores stand, and the
+  // watermark stays where the next sync sends the unfinished days again.
+  const outcomeOf = (day: SyncDay) =>
+    outcomes.findIndex((row) => row.day === day.day && row.provider === day.provider && row.model === day.model);
+  const unfinished = new Map([...oversized].reverse().filter(([day]) => outcomes[outcomeOf(day)]?.continues));
+  const saveWatermark = () => writeConfig({
+    ...config,
+    lastSyncedDay: holdBack(watermark, [...unfinished.keys()].map(({ day }) => day)),
+    lastSyncedAt: now.toISOString(),
+  }, configPath);
+  // Saved before the first part too, in case the sync is stopped halfway.
+  if (unfinished.size > 0) saveWatermark();
+  for (const [day, turns] of [...unfinished]) {
+    const at = outcomeOf(day);
+    const name = `${day.day} ${day.provider} ${day.model}`;
+    const parts = splitTurns(day, turns, options.maxPayloadBytes);
+    const sending = parts.reduce((sum, part) => sum + part.length, 0);
+    log(`Sending ${sending} of ${turns.length} runtime records for ${name} in ${parts.length} parts.`);
+    let note: string | undefined;
+    let lapsed = false;
+    try {
+      for (const part of parts) {
+        options.signal?.throwIfAborted();
+        const { days: [answer] } = await upload(
+          config.serverUrl,
+          config.deviceToken,
+          {
+            version: SYNC_PAYLOAD_VERSION,
+            deviceId: config.deviceId,
+            sentAt: (options.now ?? (() => new Date()))().toISOString(),
+            days: [{ ...day, turns: part, ...(note && { continues: note }) }],
+          },
+          config.privateKey,
+          options.scheduled ? "scheduled" : "manual",
+          fetchImpl,
+          options.signal,
+        );
+        note = answer?.continues;
+        lapsed = answer?.reasons.some((reason) => reason.code === "part_mismatch") ?? false;
+        if (!answer || !note) {
+          log(`The rest of ${name} was not counted. ${answer?.reasons[0]?.message ?? ""}`.trim());
+          break;
+        }
+        // Each answer covers every part so far, and never less than what is stored.
+        outcomes[at] = answer;
+      }
+      // A note that lapsed on the way is worth another try. Other refusals would repeat.
+      if (!lapsed) unfinished.delete(day);
+      saveWatermark();
+    } catch (error) {
+      options.signal?.throwIfAborted();
+      log(`The rest of ${name} did not go up. The next sync tries again. ${error instanceof Error ? error.message : ""}`.trim());
+      if (!(error instanceof SyncRefused) || REFUSALS_FOR_EVERY_PAGE.has(error.status)) break;
+    }
   }
 
   if (!options.brief) {

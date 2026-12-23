@@ -26,6 +26,10 @@ A measurement is separate from the existing trust level. The profile and `/api/m
 
 No prompts, raw message or session IDs, local paths or provider credentials go in a sync. Runtime evidence contains only hashed identities and counters in a signed day. The server stores a hash and a digest binding it to one owner, device, model, date and set of counters. The primary key prevents concurrent cross-account claims. Matching retries are idempotent. Daily receipt fingerprints continue to identify historical copies.
 
+A day can have more turns than one upload carries. The collector first sends the largest ones that fit. When the server can add parts up, the collector then sends the whole day in up to 20 parts, in ascending hash order, each with the same row and all its receipts. The server answers a scored part with a signed note holding the sums so far and the last hash, and the next part sends that note back. Only hashes above the last one are accepted, so no turn counts twice, and every history bound applies to the whole sum. The note uses `AUTH_SECRET`, lapses after ten minutes and is bound to the owner, device, day, agent, model, history and receipts. No upload state and no per-turn counters are stored. Each part updates the turn claims, the receipts and the score like any other upload.
+
+A day cut short keeps the higher score it already had, and the next sync sends it again. An older collector ignores the note. An older server sends none, so the collector stops after the largest turns. A day close to the limit of 50,000 receipts leaves little room in each part, and past 20 parts the smallest turns are left out.
+
 New scoring is limited to the seven UTC days for which individual receipts can be checked. The midnight mint job expires turn claims with the receipts, with no additional scheduled database wake. `sync --all --dry-run` can still inspect older local estimates. An operator's `confirmed_synthetic` invalidation is final for normal review, sync and nightly restores. Corrections require a [separate, audited operator action](../usage-review.md). Missing evidence, high volume and price differences cannot establish cheating.
 
 ## Prices

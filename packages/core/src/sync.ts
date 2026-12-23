@@ -73,6 +73,12 @@ export const SyncDaySchema = z
     receipts: z.array(ReceiptHashSchema).max(MAX_RECEIPTS_PER_DAY),
     /** Runtime observations are a subset of the local aggregate, never additive. */
     turns: z.array(RuntimeTurnSchema).min(1).max(MAX_RUNTIME_TURNS).optional(),
+    /**
+     * Set on the later parts of a day whose turns do not fit in one upload: the
+     * server's answer to the part before. Each part repeats the row and all its
+     * receipts, and carries the next turns in ascending hash order.
+     */
+    continues: z.string().min(1).max(1024).optional(),
     /** Incomplete collection may fill a missing row, but must not replace stored usage. */
     onlyIfMissing: z.literal(true).optional(),
   })

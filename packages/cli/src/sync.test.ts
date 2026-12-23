@@ -7,7 +7,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 import type { UsageAggregate } from "./ccusage";
 import { writeConfig, type DeviceConfig } from "./config";
 import { liveFingerprints, saveFingerprints } from "./live-usage";
-import { msUntilScheduledSync, pageDays, sync } from "./sync";
+import { MAX_DAY_PARTS, msUntilScheduledSync, pageDays, splitTurns, sync, type SyncOptions } from "./sync";
 
 const NOW = new Date("2026-08-22T18:00:00.000Z");
 
@@ -547,6 +547,132 @@ describe("runtime sync", () => {
     });
     expect(turns).toHaveLength(MAX_RUNTIME_TURNS);
     expect(turns.some(({ hash }) => hash === large.hash)).toBe(true);
+  });
+
+  describe("a day that does not fit in one upload", () => {
+    const today = "2026-08-22";
+    const size = 30;
+    const many = Array.from({ length: size }, (_, i) =>
+      ({ ...turn, hash: (size - i).toString(16).padStart(64, "0"), inputTokens: i === 3 ? 900 : 100, outputTokens: 1 }));
+    // Room for 15 records in each part, and a few more in the first upload.
+    const maxPayloadBytes = Buffer.byteLength(JSON.stringify({ ...ONE_DAY[0], receipts: ["a".repeat(64)], turns: [] }))
+      + 2_048 + 15 * (Buffer.byteLength(JSON.stringify(many[3])) + 1);
+    type Row = { day: string; provider: string; model: string; turns?: { hash: string }[]; continues?: string };
+    const scored = (row: Row, costUsd: number, continues?: string) => ({ day: row.day, provider: row.provider, model: row.model,
+      costUsd, trustLevel: "verified", measurement: "runtime", reasons: [], continues });
+    const answer = (...days: object[]) => Response.json({ days, nextWatermark: today });
+
+    async function run(reply: (request: number, rows: Row[]) => Response, options: Partial<SyncOptions> = {}, days = [today],
+      { path } = freshConfig()) {
+      const lines: string[] = [];
+      const requests: Row[][] = [];
+      const code = await sync({
+        configPath: path, now: () => NOW, env: ENV, home: tmpdir(), log: (line) => lines.push(line), maxPayloadBytes,
+        collectUsage: async () => ({
+          aggregates: days.map((day) => ({ ...ONE_DAY[0]!, day })),
+          receipts: new Map(days.map((day, i) => [`${day} claude claude-sonnet-5`, new Set([String(i).padStart(64, "a")])])),
+        }),
+        readTurns: () => new Map(days.map((day) => [`${day} claude claude-sonnet-5`, many])),
+        fetch: async (_url, init) => {
+          const signed = JSON.parse(String(init?.body));
+          expect((await verifySyncBody(keys.publicKey, signed)).ok).toBe(true);
+          requests.push(signed.payload.days);
+          return reply(requests.length, signed.payload.days);
+        },
+        ...options,
+      });
+      return { code, lines, text: lines.join("\n"), requests, watermark: JSON.parse(readFileSync(path, "utf8")).lastSyncedDay };
+    }
+
+    it("sends the largest records first, then every record once in hash order", async () => {
+      const { code, requests, lines } = await run((n, [row]) => answer(scored(row!, n, `note-${n}`)));
+      const [first, ...rest] = requests.map(([row]) => row!);
+      expect(first!.turns!.length).toBeLessThan(size);
+      expect(first!.turns!.some(({ hash }) => hash === many[3]!.hash)).toBe(true);
+      expect(rest.flatMap(({ turns }) => turns!.map(({ hash }) => hash))).toEqual(many.map(({ hash }) => hash).sort());
+      expect(rest.map(({ continues }) => continues)).toEqual([undefined, "note-2"]);
+      expect(lines.at(-1)).toContain("1 rows, $3.00");
+      expect(code).toBe(0);
+    });
+
+    it("uploads what it always did to a server that cannot add parts up", async () => {
+      const { code, requests, lines } = await run((_, [row]) => answer(scored(row!, 1)));
+      expect(requests).toHaveLength(1);
+      expect(lines.at(-1)).toContain("$1.00");
+      expect(code).toBe(0);
+    });
+
+    it.each([
+      ["an error", () => new Response("no", { status: 500 }), "The next sync tries again."],
+      ["a closed slot", () => new Response("no", { status: 429 }), "The next sync tries again."],
+      ["a lost connection", () => { throw new TypeError("fetch failed"); }, "fetch failed"],
+      ["a part that does not count", (row: Row) => answer({ ...scored(row, 0), trustLevel: "quarantined", measurement: undefined,
+        reasons: [{ code: "turn_conflict", message: "Already claimed." }] }), "was not counted. Already claimed."],
+    ] as const)("keeps the first score, the watermark and the exit code after %s", async (_label, fail, message) => {
+      for (const failing of [2, 3]) {
+        const { code, text, lines, watermark } = await run((n, [row]) =>
+          n === failing ? fail(row!) : answer(scored(row!, n, `note-${n}`)));
+        expect(code).toBe(0);
+        expect(watermark).toBe(today);
+        expect(text).toContain(message);
+        expect(lines.at(-1)).toContain(`$${failing - 1}.00`);
+      }
+    });
+
+    it("sends the days whose rest did not go up again, however far back they are", async () => {
+      const days = ["2026-08-18", "2026-08-19", today];
+      const lost = await run((n, rows) => {
+        if (n === 4) throw new TypeError("fetch failed");
+        return answer(...rows.map((row) => scored(row, 1, `note-${n}`)));
+      }, {}, days);
+      expect(lost.requests).toHaveLength(4);
+      expect(lost.watermark).toBe("2026-08-20");
+      expect(lost.code).toBe(0);
+    });
+
+    it("moves on to the next day when the server refuses the rest of one", async () => {
+      const { requests, watermark } = await run((n, rows) => n === 3
+        ? new Response("no", { status: 500 })
+        : answer(...rows.map((row) => scored(row, 1, `note-${n}`))), {}, ["2026-08-21", today]);
+      expect(requests.flat().map((row) => row.day)).toEqual(["2026-08-21", today, today, "2026-08-21", "2026-08-21"]);
+      expect(watermark).toBe(today);
+    });
+
+    it("sends every day before the rest of any, and today's rest before yesterday's", async () => {
+      const { requests } = await run((n, rows) => answer(...rows.map((row) => scored(row, 1, `note-${n}`))),
+        {}, ["2026-08-21", today]);
+      expect(requests.flat().map((row) => row.day))
+        .toEqual(["2026-08-21", today, today, today, "2026-08-21", "2026-08-21"]);
+    });
+
+    it("uploads nothing on a dry run and stops when cancelled", async () => {
+      expect((await run(() => { throw new Error("uploaded"); }, { dryRun: true })).requests).toHaveLength(0);
+      const stop = new AbortController();
+      const stored = freshConfig();
+      await expect(run((n, rows) => {
+        if (n === 4) stop.abort(new Error("stopped"));
+        return answer(...rows.map((row) => scored(row, n, `note-${n}`)));
+      }, { signal: stop.signal }, ["2026-08-18", "2026-08-19", today], stored)).rejects.toThrow("stopped");
+      expect(JSON.parse(readFileSync(stored.path, "utf8")).lastSyncedDay).toBe("2026-08-20");
+    });
+
+    it("tries a day again when its note lapsed between two parts", async () => {
+      const { watermark } = await run((n, rows) => answer(...rows.map((row) => row.continues && row.day === "2026-08-18"
+        ? { ...scored(row, 0), trustLevel: "quarantined", reasons: [{ code: "part_mismatch", message: "Sync again." }] }
+        : scored(row, n, `note-${n}`))), {}, ["2026-08-18", today]);
+      expect(watermark).toBe("2026-08-20");
+    });
+  });
+
+  it("leaves out only the smallest records past the most parts one day may have", () => {
+    const row = { ...ONE_DAY[0]!, receipts: [] };
+    const turns = Array.from({ length: 100 }, (_, i) =>
+      ({ ...turn, hash: i.toString(16).padStart(64, "0"), inputTokens: 100 + i }));
+    const bytes = Buffer.byteLength(JSON.stringify(turns[0])) + 1;
+    const parts = splitTurns(row, turns, Buffer.byteLength(JSON.stringify({ ...row, turns: [] })) + 2_048 + 3 * bytes);
+    expect(parts).toHaveLength(MAX_DAY_PARTS);
+    expect(parts.every((part) => part.length === 3)).toBe(true);
+    expect(Math.min(...parts.flat().map(({ inputTokens }) => inputTokens))).toBe(140);
   });
 
   it("says so for Claude Code behind a proxy, which drops the request id", async () => {

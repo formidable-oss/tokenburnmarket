@@ -230,6 +230,8 @@ export interface SyncDayOutcome {
   model: string;
   trustLevel: TrustLevel;
   reasons: UsageReason[];
+  /** Sent back with the next part of a day that does not fit in one upload (lib/day-parts). */
+  continues?: string;
 }
 
 export interface SyncResult {
@@ -559,6 +561,7 @@ export async function applySync(
   const cutoffDay = receiptCutoffDay(now);
   const decisions = await store.measure(candidates, device, now, cutoffDay);
   const accepted: MeasuredDay[] = [];
+  const continues = new Map<string, string>();
   for (const candidate of candidates) {
     const decision = decisions.get(candidate)!;
     if ("reason" in decision) {
@@ -568,6 +571,7 @@ export async function applySync(
       });
     } else {
       accepted.push(decision.row);
+      if (decision.continues) continues.set(usageKey(candidate), decision.continues);
     }
   }
 
@@ -696,6 +700,7 @@ export async function applySync(
       measurement: final.measurement,
       costUsd: final.duplicateOfDeviceId || final.trustLevel === "quarantined" ? 0 : final.costUsd,
       reasons: final.quarantineReasons,
+      ...(continues.has(usageKey(row)) && { continues: continues.get(usageKey(row)) }),
     };
   });
 

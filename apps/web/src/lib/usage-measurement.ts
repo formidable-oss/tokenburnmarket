@@ -2,11 +2,16 @@ import { createHash } from "node:crypto";
 import type { RuntimeTurn, SyncDay } from "@tokenburnmarket/core";
 import { checkPlausibility, usageDayInputFromSyncDay } from "@tokenburnmarket/core";
 import type { Measurement, UsageReason } from "@/db/schema";
+import { counters, openCounted, sealCounted, type Counted } from "./day-parts";
 import { providerMatcher, type Identity } from "./provider-bindings";
 import { PRICE_VERSION, priceUsage } from "./usage-pricing";
 
 export type MeasuredDay = SyncDay & { measurement: Measurement; priceVersion: string | null };
-export type Decision = { row: MeasuredDay } | { reason: UsageReason };
+export type Decision = {
+  row: MeasuredDay;
+  /** Lets the next part of this day add to what has counted so far. */
+  continues?: string;
+} | { reason: UsageReason };
 export type TurnClaim = { hash: string; claim: string; day: string };
 export type ClaimTurns = (claims: readonly TurnClaim[]) => Promise<Set<string>>;
 export type Measure = (
@@ -19,8 +24,6 @@ function refuse(code: string, message: string): Decision {
 
 const required = refuse("evidence_required",
   "Scoring needs matched runtime usage from T3 Code, Claude Code, Codex, Grok CLI or Antigravity, or a server-confirmed provider report. File totals alone do not count.");
-
-const counters = ["inputTokens", "cachedInputTokens", "cacheWriteTokens", "outputTokens", "reasoningTokens"] as const;
 
 function bind(device: Identity, row: SyncDay, turn: RuntimeTurn): TurnClaim {
   const identity = [device.builderId, device.id, row.day, row.provider, row.model, ...counters.map((k) => turn[k])];
@@ -38,6 +41,15 @@ function supportedModel(row: SyncDay) {
   }
 }
 
+function nextNote(device: Identity, row: SyncDay, measured: MeasuredDay, before: Counted | null, now: Date): string {
+  const { inputTokens, cachedInputTokens, cacheWriteTokens, outputTokens, reasoningTokens } = measured;
+  return sealCounted(device, row, {
+    inputTokens, cachedInputTokens, cacheWriteTokens, outputTokens, reasoningTokens,
+    turns: row.turns!.length + (before?.turns ?? 0),
+    lastHash: row.turns!.reduce((last, turn) => (turn.hash > last ? turn.hash : last), ""),
+  }, now);
+}
+
 function priced(row: SyncDay, measurement: "runtime" | "provider"): Decision {
   const price = priceUsage(row);
   if (price === null) return refuse("unknown_price", "No standard server price is available for this model.");
@@ -50,22 +62,32 @@ function priced(row: SyncDay, measurement: "runtime" | "provider"): Decision {
  * score. A single observed turn cannot endorse the rest of a day's history.
  * T3 may group many billable inferences in one turn. Check the bounds against
  * the underlying message count, not the smaller number of T3 turns.
+ * `before` is what earlier parts of the same day counted. Every bound applies
+ * to the whole sum.
  */
-function runtime(row: SyncDay, now: Date, repeated: Set<string>): Decision {
+function runtime(row: SyncDay, now: Date, repeated: Set<string>, before: Counted | null): Decision {
   const { turns, receipts, ...history } = row;
+  delete history.continues;
   if (!turns?.length || !receipts.length) return required;
-  if (row.onlyIfMissing || turns.length > receipts.length) {
+  if (row.onlyIfMissing || turns.length + (before?.turns ?? 0) > receipts.length) {
     return refuse("incomplete_history", "Runtime usage needs a complete matching message history.");
   }
   const measured: SyncDay = {
-    ...history, receipts, inputTokens: 0, cachedInputTokens: 0, cacheWriteTokens: 0,
-    outputTokens: 0, reasoningTokens: 0, costUsd: 0,
+    ...history, receipts, costUsd: 0,
+    inputTokens: before?.inputTokens ?? 0,
+    cachedInputTokens: before?.cachedInputTokens ?? 0,
+    cacheWriteTokens: before?.cacheWriteTokens ?? 0,
+    outputTokens: before?.outputTokens ?? 0,
+    reasoningTokens: before?.reasoningTokens ?? 0,
   };
   const transcript = new Set(receipts);
   const responses = row.provider === "antigravity"
     ? new Set(receipts.map((hash) => createHash("sha256").update("t3-agy-v1:" + hash).digest("hex")))
     : null;
   for (const turn of turns) {
+    if (before && turn.hash <= before.lastHash) {
+      return refuse("repeated_turn", "The parts of a day must arrive in order, each turn once.");
+    }
     if (responses && (!responses.has(turn.hash) || turn.cacheWriteTokens !== 0)) {
       return refuse("response_mismatch", "The observed Antigravity response does not match local response metadata.");
     }
@@ -126,11 +148,16 @@ export async function measureUsage(
       // the local split. No client-supplied split can change provider pricing.
       const observed = { ...row, outputTokens: row.outputTokens + row.reasoningTokens, reasoningTokens: 0 };
       delete observed.turns;
+      delete observed.continues;
       decisions.set(row, priced(observed, "provider"));
     } else if (report === "mismatch") {
       decisions.set(row, refuse("provider_mismatch", "This dedicated key's daily provider report does not yet match. Retry later."));
     } else {
-      const result = runtime(row, now, repeated);
+      const before = row.continues ? openCounted(device, row, row.continues, now) : null;
+      const result = row.continues && !before
+        ? refuse("part_mismatch", "This part does not continue the same day. Sync again to send the day from the start.")
+        : runtime(row, now, repeated, before);
+      if ("row" in result) result.continues = nextNote(device, row, result.row, before, now);
       decisions.set(row, report === "unavailable" && result === required
         ? refuse("provider_unavailable", "The provider report is unavailable. Retry later.") : result);
     }

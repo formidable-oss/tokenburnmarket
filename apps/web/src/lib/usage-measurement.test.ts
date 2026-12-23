@@ -1,9 +1,12 @@
 import { createHash } from "node:crypto";
 import { describe, expect, it, vi } from "vitest";
 import type { RuntimeTurn, SyncDay } from "@tokenburnmarket/core";
+import { NOTE_LIFETIME_MS } from "./day-parts";
 import { measureUsage, type ClaimTurns, type Decision } from "./usage-measurement";
 import { providerMatcher } from "./provider-bindings";
 import { PRICE_VERSION, priceUsage } from "./usage-pricing";
+
+process.env.AUTH_SECRET = "test-secret-for-day-parts";
 
 const now = new Date("2026-12-20T14:00:00Z");
 const device = { builderId: "11111111-1111-4111-8111-111111111111", id: "22222222-2222-4222-8222-222222222222" };
@@ -20,6 +23,81 @@ const allow: ClaimTurns = async (rows) => new Set(rows.map((row) => row.hash));
 async function score(row: SyncDay, claim = allow): Promise<Decision> {
   return (await measureUsage([row], device, now, "2026-12-14", claim, unbound)).get(row)!;
 }
+
+describe("a day in parts", () => {
+  const part = (hash: string) => ({ ...turn, hash: hash.repeat(64) });
+  const send = async (row: SyncDay, claim = allow, owner = device, at = now) =>
+    (await measureUsage([row], owner, at, "2026-12-14", claim, unbound)).get(row)!;
+  const noteOf = (decision: Decision) => {
+    if (!("row" in decision) || !decision.continues) throw new Error("no note");
+    return decision.continues;
+  };
+
+  it("adds the parts up to exactly what one upload would have counted", async () => {
+    const turns = [part("c"), part("d")];
+    const first = await send({ ...day, turns: [turns[0]!] });
+    const second = await send({ ...day, turns: [turns[1]!], continues: noteOf(first) });
+    const whole = await send({ ...day, turns });
+    expect("row" in second && "row" in whole && second.row).toEqual("row" in whole && whole.row);
+    expect(second).toMatchObject({ row: { inputTokens: 200, outputTokens: 1000 } });
+  });
+
+  it("refuses a turn the earlier parts could have held, and a part sent twice in a chain", async () => {
+    const first = await send({ ...day, turns: [part("d")] });
+    for (const hash of ["d", "c"]) {
+      const claim = vi.fn(allow);
+      expect(await send({ ...day, turns: [part(hash)], continues: noteOf(first) }, claim))
+        .toMatchObject({ reason: { code: "repeated_turn" } });
+      expect(claim).not.toHaveBeenCalled();
+    }
+  });
+
+  it("counts the same when one part is sent again with the same note", async () => {
+    const second = { ...day, turns: [part("d")], continues: noteOf(await send({ ...day, turns: [part("c")] })) };
+    const answers = [await send(second), await send(second)];
+    expect(answers[1]).toEqual(answers[0]);
+    expect(answers[1]).toMatchObject({ row: { outputTokens: 1000 } });
+  });
+
+  it("refuses a note that was edited, has lapsed or belongs to another row or device", async () => {
+    const note = noteOf(await send({ ...day, turns: [part("c")] }));
+    const [body, signature] = note.split(".");
+    const richer = Buffer.from(JSON.stringify({
+      ...JSON.parse(Buffer.from(body!, "base64url").toString()), outputTokens: 1,
+    })).toString("base64url");
+    const next = { ...day, turns: [part("d")] };
+    const refused = { reason: { code: "part_mismatch" } };
+    for (const continues of [`${richer}.${signature}`, body!, `${body}.`, "x", "."]) {
+      expect(await send({ ...next, continues })).toMatchObject(refused);
+    }
+    for (const change of [
+      { day: "2026-12-18" }, { model: "claude-sonnet-5-5" }, { outputTokens: 2000 }, { receipts: ["a".repeat(64), "e".repeat(64)] },
+    ]) {
+      expect(await send({ ...next, ...change, continues: note })).toMatchObject(refused);
+    }
+    for (const other of [{ ...device, id: "other" }, { ...device, builderId: "other" }]) {
+      expect(await send({ ...next, continues: note }, allow, other)).toMatchObject(refused);
+    }
+    expect(await send({ ...next, continues: note }, allow, device, new Date(now.getTime() + NOTE_LIFETIME_MS + 1)))
+      .toMatchObject(refused);
+    expect(await send({ ...next, continues: note })).toHaveProperty("row");
+  });
+
+  it("holds the sum of all parts to the day's history", async () => {
+    const small = { ...day, outputTokens: 999 };
+    const note = noteOf(await send({ ...small, turns: [part("c")] }));
+    expect(await send({ ...small, turns: [part("d")], continues: note })).toMatchObject({ reason: { code: "history_mismatch" } });
+    const two = noteOf(await send({ ...day, outputTokens: 9000, turns: [part("c"), part("d")] }));
+    expect(await send({ ...day, outputTokens: 9000, turns: [part("e")], continues: two }))
+      .toMatchObject({ reason: { code: "incomplete_history" } });
+  });
+
+  it("still refuses a later part whose turn another device claimed", async () => {
+    const note = noteOf(await send({ ...day, turns: [part("c")] }));
+    expect(await send({ ...day, turns: [part("d")], continues: note }, async () => new Set()))
+      .toMatchObject({ reason: { code: "turn_conflict" } });
+  });
+});
 
 describe("runtime measurement", () => {
   it("counts the observed subset and never adds or prices the surrounding history", async () => {
